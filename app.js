@@ -509,11 +509,18 @@ function seg(label, opts, get, set) { const s = h('div', { class: 'seg', role: '
 // 고를 수 있는 책. 최근에 꽂은 책이 위로 온다
 function shelfBooks() { const last = {}; db.items.forEach(i => { last[i.book] = Math.max(last[i.book] || 0, i.at || 0); }); const at = b => last[b.id] || b.at || 0; return db.books.filter(b => b.title !== INBOX).sort((x, y) => at(y) - at(x)); }
 const bookList = () => h('datalist', { id: 'books' }, db.books.filter(b => b.title !== INBOX).map(b => h('option', { value: b.title }, b.author || '')));
+// 글꼴이 늦으면 기본 글꼴로 먼저 저장해 두고, 글꼴이 도착했을 때 뒤에서 바꿔 넣는다. 그사이 고친 기록은 건드리지 않는다
+async function refont(item, late, again) {
+  const id = item.id, mark = () => { const i = itemOf(id); return i && JSON.stringify([i.text, i.style, i.upd]); }, was = mark();
+  try { const b = await late && await again(); if (!was || mark() !== was) return; if (b) { await commit('update', { item }, b); sig = ''; return void await refresh(); } } catch (e) {}
+  toast('글꼴을 받지 못해 기본 글꼴로 저장했어요. [이미지 고치기]로 다시 저장하면 바뀌어요.', 8000);
+}
 function studio() {
   if (!draft) return home(); const d = draft, st = d.style; let photo = null, newPhoto = null, t, seq = 0;
   const cv = h('canvas', { role: 'img', 'aria-label': '이미지 미리보기' });
   const info = () => ({ text: d.text || '여기에 구절이 놓여요', title: d.book, author: d.author, publisher: d.publisher, page: d.page });
-  const draw = async () => { const n = ++seq, c = document.createElement('canvas'); const r = await drawCard(c, st, info(), photo, 300); if (n !== seq) return; cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); if (!r.ok) r.late.then(x => { if (x && n === seq) draw(); }); };
+  let made = null; const keyOf = () => JSON.stringify([st, info()]);   // 미리보기로 다 그려 둔 이미지. 저장할 때 다시 그리지 않고 그대로 쓴다
+  const draw = async () => { const n = ++seq, c = document.createElement('canvas'), key = keyOf(), ph = photo; const r = await drawCard(c, { ...st }, info(), ph, 300); if (n !== seq) return; made = r.ok ? { key, ph, c } : null; cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); if (!r.ok) r.late.then(x => { if (x && n === seq) draw(); }); };
   const later = () => { clearTimeout(t); t = setTimeout(draw, 120); if (!d.edit) ls.set('draft', { ...d }); };
   const f = (k, label, x) => h('label', {}, label, h('input', { id: 'f-' + k, value: d[k] || '', autocomplete: 'off', oninput: e => { d[k] = e.target.value; later(); }, ...x }));
   const ta = h('textarea', { id: 'f-text', rows: 7, value: d.text, placeholder: '마음에 든 구절을 붙여넣으세요', oninput: () => { d.text = ta.value; later(); } });
@@ -537,21 +544,27 @@ function studio() {
   ta.addEventListener('paste', e => { const s = e.clipboardData.getData('text/plain'); if (!ta.value.trim() && s) { e.preventDefault(); take(s); } });
   const paste = h('button', { class: 'b q', type: 'button', onclick: async () => { try { const s = await navigator.clipboard.readText(); if (s) take(s); } catch (e) { ta.focus(); toast('글 칸을 길게 눌러 붙여넣어 주세요'); } } }, '복사한 글 붙여넣기');
   const scenes = h('div', { class: 'scenes' }), press = () => [...scenes.children].forEach(c => c.setAttribute('aria-pressed', String(c._id === st.scene)));
-  SCENES.forEach(s => { const c = h('canvas', { width: 128, height: 160 }); const b = h('button', { type: 'button', onclick: () => { if (st.scene === s.id) st.seed = Math.random() * 999 + 1 | 0; st.scene = s.id; press(); mini(); later(); } }, c, s.name); b._id = s.id; const mini = () => drawScene(c.getContext('2d'), 128, 160, s.id, st.seed); photosReady.then(mini); scenes.append(b); });
+  const minis = [];
+  SCENES.forEach(s => { const c = h('canvas', { width: 128, height: 160 }); const b = h('button', { type: 'button', onclick: () => { if (st.scene === s.id) st.seed = Math.random() * 999 + 1 | 0; st.scene = s.id; press(); mini(); later(); } }, c, s.name); b._id = s.id; const mini = () => drawScene(c.getContext('2d'), 128, 160, s.id, st.seed); minis.push(mini); scenes.append(b); });
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => { if (!pick.files[0]) return; try { newPhoto = await shrink(await loadImg(pick.files[0]), 1920, .88); photo = await loadImg(newPhoto); st.scene = 'photo'; if (!st.dim) { st.dim = .3; dim.value = .3; } press(); later(); } catch (e) { toast(e.message); } } });
   const up = h('button', { type: 'button', onclick: () => photo && st.scene !== 'photo' ? (st.scene = 'photo', press(), later()) : pick.click() }, h('span', { class: 'up' }, '+'), '내 사진'); up._id = 'photo'; scenes.append(up); press();
   const range = (k, label, min, max, step) => { const i = h('input', { type: 'range', id: 'f-' + k, min, max, step, value: st[k], oninput: () => { st[k] = +i.value; later(); } }); return [i, h('label', {}, label, i)]; };
   const [dim, dimL] = range('dim', '글자 뒤 가리기', 0, .75, .05), [, sizeL] = range('size', '글자 크기', .6, 2.4, .05);
   const S = (k, l, o) => seg(l, o, () => st[k], v => { st[k] = v; later(); });
   const ready = d.needPhoto ? getFile({ id: d.edit }, 'photo').then(async r => { photo = await loadImg(r.blob); }).catch(e => { toast('배경 사진을 불러오지 못했어요. ' + e.message, 6000); if (st.scene === 'photo') { st.scene = 'woods'; press(); } }) : Promise.resolve();
-  ready.then(draw);
+  // 화면을 먼저 띄우고, 큰 미리보기 다음에 배경 견본을 한 장씩 그린다
+  const next = () => { const m = minis.shift(); if (m && cv.isConnected) { m(); setTimeout(next, 16); } };
+  ready.then(() => setTimeout(() => draw().finally(() => photosReady.then(() => setTimeout(next, 16))), 30));
   const save = kind => async e => {
     if (!d.text.trim()) { toast('구절을 먼저 넣어 주세요'); return ta.focus(); }
     await busy(e.currentTarget, '꽂는 중…', async () => {
-      await ready; const item = { id: d.edit || d.id, kind, text: d.text.trim(), page: d.page, url: d.url || '' }, blobs = {}; let plainFont = false; const p = { item, book: { id: (picked() || {}).id, title: d.book.trim() || INBOX, author: d.author, publisher: d.publisher } };
-      if (kind === 'card') { const c = document.createElement('canvas'); plainFont = !(await drawCard(c, st, info(), photo, 2000)).ok; item.style = { ...st }; item.mime = 'image/jpeg'; item.name = ''; blobs.data = jpeg(c, .93); blobs.thumb = await shrink(c, 520, .82); if (st.scene === 'photo' && newPhoto) blobs.photo = newPhoto; }
+      await ready; const item = { id: d.edit || d.id, kind, text: d.text.trim(), page: d.page, url: d.url || '' }, blobs = {}; let late = null, again = null; const p = { item, book: { id: (picked() || {}).id, title: d.book.trim() || INBOX, author: d.author, publisher: d.publisher } };
+      if (kind === 'card') {
+        clearTimeout(t); const look = { ...st }, q = info(), ph = photo; let c = made && made.ph === ph && made.key === keyOf() ? made.c : null;
+        if (!c) { c = document.createElement('canvas'); const r = await drawCard(c, look, q, ph, 150); if (!r.ok) { late = r.late; again = async () => { const c = document.createElement('canvas'); return (await drawCard(c, look, q, ph, 5000)).ok ? { data: jpeg(c, .93), thumb: await shrink(c, 520, .82) } : null; }; } }
+        item.style = look; item.mime = 'image/jpeg'; item.name = ''; blobs.data = jpeg(c, .93); blobs.thumb = await shrink(c, 520, .82); if (st.scene === 'photo' && newPhoto) blobs.photo = newPhoto; }
       else { item.mime = 'text/plain'; blobs.data = new Blob([item.text]); }
-      const r = await commit(d.edit ? 'update' : 'add', p, blobs); ls.set('style', { ...st }); if (!d.edit) ls.set('draft', null); draft = null; toast(`『${r.book.title}』에 꽂았어요` + (plainFont ? '. 글꼴을 받지 못해 기본 글꼴로 만들었어요. 나중에 [이미지 고치기]로 다시 저장하면 바뀌어요.' : ''), plainFont ? 8000 : 0); go({ v: 'book', id: r.book.id }, true);
+      const r = await commit(d.edit ? 'update' : 'add', p, blobs); ls.set('style', { ...st }); if (!d.edit) ls.set('draft', null); draft = null; toast(`『${r.book.title}』에 꽂았어요`); go({ v: 'book', id: r.book.id }, true); if (late) refont(item, late, again);
     });
   };
   return [h('div', { class: 'pad' }, h('div', { class: 'top' }, h('button', { class: 'b q', onclick: () => { const e = d.edit; if (!e) ls.set('draft', null); draft = null; go(e ? { v: 'item', id: e } : { v: 'home' }, true); } }, '그만두기')),
