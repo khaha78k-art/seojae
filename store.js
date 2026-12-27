@@ -221,6 +221,6 @@ var Store = (function () {
   S.adopt = function (r) { return lock(async function () { var b = await getBase(); await batch([{ s: 'kv', k: 'base', v: toBase(r, b.alias) }]); emit(); }); };
   S.seed = function (old) { return lock(async function () { if (!(await get('kv', 'base'))) await batch([{ s: 'kv', k: 'base', v: Object.assign(empty(), { books: old.books || [], items: old.items || [], folder: old.folder || '', at: 1 }) }]); }); };
   S.reset = function () { return lock(function () { return batch(STORES.map(function (s) { return { s: s, clear: true }; })); }); };
-  S.emit = emit; S.INBOX = INBOX;
+  S.emit = emit; S.INBOX = INBOX; S.norm = norm;
   return S;
 })();

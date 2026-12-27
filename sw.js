@@ -1,12 +1,12 @@
 // 폰용 서재: 화면 파일을 기기에 보관해 인터넷 없이도 바로 열리게 한다. 기록은 여기서 다루지 않는다(store.js).
-const CACHE = 'seojae-3bda5e7389', FILES = ['./', 'app.js', 'store.js', 'manifest.webmanifest', 'icon192.png', 'icon512.png'];
+const CACHE = 'seojae-712b22aa2d', FILES = ['./', 'app.js', 'store.js', 'manifest.webmanifest', 'icon192.png', 'icon512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('seojae-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k === 'fonts' || (k.startsWith('seojae-') && k !== CACHE)).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url), here = new URL('./', self.registration.scope);
   if (e.request.method === 'POST' && u.pathname === here.pathname + 'share') return e.respondWith(shared(e.request, here));
   if (e.request.method !== 'GET') return;
-  if (/^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) return e.respondWith(caches.open('fonts').then(async c => { const k = await c.match(e.request); if (k) return k; const r = await fetch(e.request); if (r.ok || r.type === 'opaque') c.put(e.request, r.clone()); return r; }));
+  if (/^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) return e.respondWith(caches.open('fonts2').then(async c => { const k = await c.match(e.request, { ignoreVary: true }); if (k) return k; const r = await fetch(e.request); if (r.ok) c.put(e.request, r.clone()); return r; }));
   if (u.origin !== here.origin || !u.pathname.startsWith(here.pathname)) return;
   e.respondWith(caches.open(CACHE).then(async c => (await c.match(e.request.mode === 'navigate' ? here.href : e.request, { ignoreSearch: true })) || fetch(e.request)));
 });
