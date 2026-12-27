@@ -371,7 +371,18 @@ function tile(it, showBook, from) {
   else { if (it.name) t.append(h('h3', {}, it.name)); t.append(h('p', {}, it.text || '')); }
   t.append(h('small', {}, (showBook ? (b.title || '') + ' · ' : '') + kind)); return t;
 }
-const grid = (items, sb, from) => { const g = h('div', { class: 'grid' }), a = newest(items); let n = 0; const more = h('button', { class: 'b q', onclick: add }, '더 보기'); function add() { a.slice(n, n += 60).forEach(i => g.append(tile(i, sb, from))); more.hidden = n >= a.length; } add(); return [g, more.hidden ? null : h('div', { class: 'row', style: 'padding-bottom:60px' }, more)].filter(Boolean); };
+// 가로 순서(1 2 / 3 4)로 단마다 돌아가며 놓는다. 단 수는 폭에 맞춰 정하고, 폭이 바뀌면 다시 나눈다
+let cols = 2;
+const grid = (items, sb, from) => {
+  const g = h('div', { class: 'grid' }), a = newest(items), tiles = []; let n = 0;
+  const place = i => { for (; i < tiles.length; i++) g.children[i % cols].append(tiles[i]); };
+  const split = () => { g.replaceChildren(...Array.from({ length: cols }, () => h('div', {}))); place(0); };
+  const more = h('button', { class: 'b q', onclick: add }, '더 보기');
+  function add() { const i = tiles.length; a.slice(n, n += 60).forEach(x => tiles.push(tile(x, sb, from))); place(i); more.hidden = n >= a.length; }
+  split(); add();
+  new ResizeObserver(() => { const c = getComputedStyle(g), gap = +c.getPropertyValue('--gap'), k = Math.max(1, Math.floor((g.clientWidth + gap) / (+c.getPropertyValue('--col') + gap))); if (!g.clientWidth || k === g.children.length) return; cols = k; split(); }).observe(g);
+  return [g, more.hidden ? null : h('div', { class: 'row', style: 'padding-bottom:60px' }, more)].filter(Boolean);
+};
 
 function home() {
   const quotes = db.items.filter(i => (i.kind === 'card' || i.kind === 'text') && i.text && i.text.length < 260 && !i.name), d = new Date(), key = d.getFullYear() * 400 + d.getMonth() * 31 + d.getDate();

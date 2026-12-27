@@ -67,8 +67,8 @@ label>input,label>textarea,label>select{margin-top:4px;font-size:16px;color:var(
 .bar h2{font:700 21px/1.4 var(--serif);flex:1 0 auto}
 .bar input{flex:0 1 300px}
 /* 기록들 */
-.grid{columns:236px;column-gap:14px;padding-bottom:90px}
-.tile{break-inside:avoid;display:block;width:100%;margin:0 0 14px;text-align:left;background:var(--wall2);border-radius:5px;overflow:hidden;box-shadow:0 1px 2px rgba(50,30,40,.14)}
+.grid{--col:236;--gap:14;display:flex;align-items:flex-start;gap:14px;padding-bottom:90px}.grid>div{flex:1 1 0}
+.tile{display:block;width:100%;margin:0 0 14px;text-align:left;background:var(--wall2);border-radius:5px;overflow:hidden;box-shadow:0 1px 2px rgba(50,30,40,.14)}
 .tile:hover{box-shadow:0 5px 16px rgba(50,30,40,.2)}
 .tile img{display:block;width:100%;background:var(--line);min-height:90px}
 .tile img:not([src]){color:transparent}
@@ -136,7 +136,7 @@ label>input,label>textarea,label>select{margin-top:4px;font-size:16px;color:var(
 input[type=range]{padding:0;accent-color:var(--btn);border:0;background:none}
 .save{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--wall2);border-top:1px solid var(--line);padding-block:10px max(10px,env(safe-area-inset-bottom,0px))}
 .save .row{justify-content:flex-end;flex-wrap:nowrap}
-@media(max-width:760px){.studio{grid-template-columns:minmax(0,1fr);gap:18px}.studio .pv{top:0;z-index:2;background:var(--wall);padding-block:6px}.studio .pv canvas{max-height:40vh}.shelf{--h:208px}.save .b{flex:1;padding:0 8px}.bar input{flex:1 1 100%}.grid{columns:158px;column-gap:10px}.tile{margin-bottom:10px}.tile p,.tile h3{padding-inline:14px}.tile small{padding-inline:14px}.hero .b{padding:0 13px}}
+@media(max-width:760px){.studio{grid-template-columns:minmax(0,1fr);gap:18px}.studio .pv{top:0;z-index:2;background:var(--wall);padding-block:6px}.studio .pv canvas{max-height:40vh}.shelf{--h:208px}.save .b{flex:1;padding:0 8px}.bar input{flex:1 1 100%}.grid{--col:158;--gap:10;gap:10px}.tile{margin-bottom:10px}.tile p,.tile h3{padding-inline:14px}.tile small{padding-inline:14px}.hero .b{padding:0 13px}}
 dialog{border:0;border-radius:8px;padding:22px;width:min(440px,calc(100vw - 32px));background:var(--wall2);color:var(--ink);box-shadow:0 20px 60px rgba(20,10,18,.4)}
 dialog::backdrop{background:rgba(25,16,22,.5)}
 dialog form{display:grid;gap:14px}dialog h2{font:700 20px/1.4 var(--serif)}
