@@ -214,11 +214,13 @@ async function drawCard(cv, st, q, photo, wait) {
     if (st.blur) g.filter = `blur(${st.blur}px)`; g.drawImage(photo, (w - pw) / 2, (h - ph) / 2, pw, ph); g.filter = 'none'; if (auto) ink = readable(g, w * .1, h * .2, w * .8, h * .6, 'light');
   } else { const s = drawScene(g, w, h, st.scene, st.seed); if (ink === 'auto') ink = s.ink; }
   if (st.dim) { g.fillStyle = ink === 'light' ? `rgba(18,14,20,${st.dim})` : `rgba(250,246,242,${st.dim})`; g.fillRect(0, 0, w, h); }
-  const m = w * .115, mw = w - m * 2;
-  const metaH = meta1 || meta2 ? 34 + (meta1 ? 40 : 0) + (meta2 ? 34 : 0) : 0, room = h - m * 2 - (metaH ? metaH + 50 : 0);
+  const m = w * .075, mw = w - m * 2;
+  // 구절이 기본 크기보다 작아지면 제목·작가 줄도 같은 비율(r)로 줄인다. 구절이 커져도 제목은 커지지 않는다
+  const base = TEXT * (F.k || 1); let r, metaH, room;
+  const measure = s => { r = Math.min(1, s / base); metaH = meta1 || meta2 ? (34 + (meta1 ? 40 : 0) + (meta2 ? 34 : 0)) * r : 0; room = h - m * 2 - (metaH ? metaH + 50 * r : 0); };
   const font = s => { g.font = `${s}px ${F.css}, "Gowun Batang", serif`; };
-  let size = TEXT * (F.k || 1) * st.size, lines;
-  for (; ; size *= .95) { font(size); lines = wrapText(g, q.text || '', mw); if (size < 13 || lines.length * size * F.lh <= room) break; }
+  let size = base * st.size, lines;
+  for (; ; size *= .95) { font(size); measure(size); lines = wrapText(g, q.text || '', mw); if (size < 13 || lines.length * size * F.lh <= room) break; }
   const lh = size * F.lh, th = lines.length * lh, cx = st.align === 'center' ? w / 2 : m;
   let y = st.pos === 'top' ? m : st.pos === 'bottom' ? m + room - th : m + (room - th) / 2;
   if (metaH && auto) { const c = ink === 'light' ? '16,14,24' : '252,246,242'; g.fillStyle = lin(g, 0, h - m - metaH - h * .13, 0, h, `rgba(${c},0)`, `rgba(${c},.5)`, `rgba(${c},.62)`); g.fillRect(0, 0, w, h); }
@@ -228,10 +230,10 @@ async function drawCard(cv, st, q, photo, wait) {
   for (const l of lines) { g.fillText(l, cx, y + lh / 2); y += lh; }
   g.shadowBlur = 0;
   if (metaH) {
-    paint(metaInk); let my = h - m - metaH; g.globalAlpha = .6; g.fillRect(st.align === 'center' ? w / 2 - 24 : m, my, 48, 2); my += 34; g.globalAlpha = 1;
-    const fit = (t, s) => { do g.font = `${s}px "Gowun Batang", serif`; while (g.measureText(t).width > mw && (s -= 1) > 14); };
-    if (meta1) { fit(meta1, 28); g.fillText(meta1, cx, my + 12); my += 40; }
-    if (meta2) { fit(meta2, 24); g.globalAlpha = .9; g.fillText(meta2, cx, my + 10); }
+    paint(metaInk); let my = h - m - metaH; g.globalAlpha = .6; g.fillRect(st.align === 'center' ? w / 2 - 24 * r : m, my, 48 * r, 2); my += 34 * r; g.globalAlpha = 1;
+    const fit = (t, s) => { do g.font = `${s}px "Gowun Batang", serif`; while (g.measureText(t).width > mw && (s -= 1) > 14 * r); };
+    if (meta1) { fit(meta1, 28 * r); g.fillText(meta1, cx, my + 12 * r); my += 40 * r; }
+    if (meta2) { fit(meta2, 24 * r); g.globalAlpha = .9; g.fillText(meta2, cx, my + 10 * r); }
   }
   cv.width = w; cv.height = h; cv.getContext('2d').drawImage(tmp, 0, 0); return { ok, late };
 }
