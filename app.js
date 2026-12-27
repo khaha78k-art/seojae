@@ -566,19 +566,19 @@ function setup(msg) {
     btn.disabled = true; btn.textContent = '여는 중…'; try { await connect({ url: u, pw: P.value.trim() }); start(true); } catch (x) { er.textContent = x.message; btn.disabled = false; btn.textContent = '서재 열기'; } } },
   h('h1', {}, '서재'), h('p', {}, GAS ? '설치할 때 정한 비밀번호를 넣어 주세요. 이 기기에서는 한 번만 넣으면 돼요.' : '구글에서 배포한 웹 앱 주소와 비밀번호를 넣어 주세요. PC에서 복사한 연결 주소를 주소 칸에 붙여넣으면 둘 다 채워져요.'), GAS ? null : h('label', {}, '웹 앱 주소', U), h('label', {}, '비밀번호', P), er, btn));
 }
-// 안드로이드 HTTP Shortcuts 앱이 읽는 설정 파일 (형식 90)
-function shareSetup(url) {
+// 안드로이드 HTTP Shortcuts 앱이 읽는 설정 파일 (형식 90). 바로 저장하지 않고, 공유한 글을 채운 담기 화면을 연다. 글은 # 뒤에 실어 서버로 가지 않는다
+function shareSetup(page) {
   const v = 'b0a5b7e2-3f0c-4a51-9c0e-5d1f6a7c8e01';
-  return JSON.stringify({ version: 90, compatibilityVersion: 90, categories: [{ id: 'b0a5b7e2-3f0c-4a51-9c0e-5d1f6a7c8e02', name: '서재', layoutType: 'linear_list', shortcuts: [{ id: 'b0a5b7e2-3f0c-4a51-9c0e-5d1f6a7c8e03', name: '서재에 담기', iconName: 'flat_color_star', executionType: 'app', method: 'POST', url, timeout: 60000, launcherShortcut: true, followRedirects: true, requestBodyType: 'x_www_form_urlencode',
-    parameters: [{ key: 'pw', value: cfg.pw }, { key: 'a', value: 'shortcut' }, { key: 'text', value: `{{${v}}}` }], responseHandling: { uiType: 'toast', successOutput: 'response', failureOutput: 'simple' } }] }],
-    variables: [{ id: v, key: 'seojae_text', type: 'constant', value: '', isShareText: true }] }, null, 1);
+  return JSON.stringify({ version: 90, compatibilityVersion: 90, categories: [{ id: 'b0a5b7e2-3f0c-4a51-9c0e-5d1f6a7c8e02', name: '서재', layoutType: 'linear_list', shortcuts: [{ id: 'b0a5b7e2-3f0c-4a51-9c0e-5d1f6a7c8e03', name: '서재에 담기', iconName: 'flat_color_star', executionType: 'browser', url: `${page}#t={{${v}}}`, launcherShortcut: true }] }],
+    variables: [{ id: v, key: 'seojae_text', type: 'constant', value: '', isShareText: true, urlEncode: true }] }, null, 1);
 }
+const sharedText = hash => { const m = hash.match(/(?:^#?|&)t=([^&]*)/); if (!m) return ''; try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; } };
 function settings() {
   const base = GAS ? gasUrl : cfg.url, page = WEB ? location.origin + location.pathname : PHONE || base;
   return h('div', { class: 'pad', style: 'max-width:720px' }, h('div', { class: 'top' }, back()), h('div', { class: 'side', style: 'gap:26px;padding-bottom:60px' }, h('h2', {}, '설정'),
     h('div', {}, h('b', {}, '구글 드라이브'), h('p', { class: 'note' }, '책마다 폴더가 하나씩 있고, 그 안에 이미지 · HTML · 글 폴더로 나뉘어 파일이 그대로 들어 있어요. 드라이브에서 직접 옮기거나 지우면 서재 목록과 어긋나니 정리는 여기서 해 주세요.'), db.folder ? h('p', { style: 'margin-top:8px' }, h('a', { href: 'https://drive.google.com/drive/folders/' + db.folder, target: '_blank', rel: 'noreferrer', style: 'color:inherit' }, '드라이브 폴더 열기')) : null),
     h('div', {}, h('b', {}, '다른 기기에서 열기'), h('p', { class: 'note' }, '이 주소를 폰으로 보내 열면 비밀번호 없이 바로 연결돼요. 비밀번호가 들어 있는 주소라서 나에게만 보내세요.'), base ? h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', onclick: () => copy(page + '#c=' + pack({ url: base, pw: cfg.pw })) }, '연결 주소 복사')) : null),
-    h('div', {}, h('b', {}, '갤럭시 공유 메뉴'), h('p', { class: 'note' }, (WEB ? '홈 화면에 설치하면 공유 목록에 서재가 바로 나와요. 서재를 열지 않고 담고 싶을 때만 아래 방법을 쓰세요. ' : '') + 'HTTP Shortcuts 앱의 가져오기에서 이 파일을 고르면 설정이 끝나요. 비밀번호가 들어 있으니 가져온 뒤에는 파일을 지우세요.'), base ? h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', id: 'hs', onclick: () => download({ blob: new Blob([shareSetup(base)], { type: 'application/json' }), name: 'seojae-share.json' }) }, '공유 설정 파일 받기')) : null),
+    h('div', {}, h('b', {}, '갤럭시 공유 메뉴'), h('p', { class: 'note' }, (WEB ? '홈 화면에 설치하면 공유 목록에 서재가 바로 나와요. 공유 목록에 서재가 안 보일 때만 아래 방법을 쓰세요. ' : '') + 'HTTP Shortcuts 앱의 가져오기에서 이 파일을 고르면 설정이 끝나요. 글을 공유하면 담기 화면이 열리고, 책을 정해 저장하면 돼요. 예전에 받은 파일로 설정했다면 다시 받아 가져오세요.'), base ? h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', id: 'hs', onclick: () => download({ blob: new Blob([shareSetup(page)], { type: 'application/json' }), name: 'seojae-share.json' }) }, '공유 설정 파일 받기')) : null),
     h('div', {}, h('b', {}, '이 기기'), h('p', { class: 'note' }, (db.pending ? `아직 드라이브로 보내지 않은 것이 ${db.pending}개 있어요. 브라우저 데이터를 지우면 사라지니 먼저 보내 주세요.` : '모두 드라이브에 저장되어 있어요.') + (lastErr ? ' ' + lastErr : '')), h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', onclick: e => busy(e.currentTarget, '맞추는 중…', async () => { if (await kick(true, true)) { await Store.dropCache(); toast('드라이브와 맞췄어요'); if (state.v === 'settings') render(); } }) }, '지금 동기화'), h('button', { class: 'b q bad', onclick: async () => { if (await ask('연결을 끊을까요?', db.pending ? `아직 드라이브로 보내지 않은 것이 ${db.pending}개 있어요. 끊으면 그것은 사라져요.` : '이 기기에서만 로그아웃돼요. 드라이브에 저장한 것은 그대로 있어요.', '끊기')) { cfg.pw = ''; ls.set('draft', null); await saveCfg(); await Store.reset(); Store.emit('cfg'); await refresh(); render(); } } }, '연결 끊기')))));
 }
 
@@ -610,6 +610,8 @@ async function start(fresh) {
   if (GAS && !gasUrl) google.script.run.withSuccessHandler(u => gasUrl = u || '').webUrl();
   if (par.shared && 'caches' in window) try { const k = await caches.open('shared'), meta = await k.match('meta'); if (meta) { const s = await meta.json(), files = []; for (let i = 0; i < s.files.length; i++) { const r = await k.match('file' + i); if (r) files.push(new File([await r.blob()], s.files[i].name, { type: s.files[i].type })); } await caches.delete('shared'); incoming = { files, text: [s.text, s.url].filter(Boolean).join('\n'), title: '' }; } } catch (e) {}
   else if (par.text) incoming = { text: par.text };
+  const st = sharedText(hashStr); if (st) { incoming = { text: st }; if (!GAS) history.replaceState(null, '', location.pathname); }
+  if (WEB) addEventListener('hashchange', () => { const t = sharedText(location.hash); if (t) { history.replaceState(null, '', location.pathname); receive({ text: t }); } });   // 이미 열려 있는 서재로 공유했을 때
   if (par.shared || par.text) try { if (!GAS) history.replaceState(null, '', location.pathname); } catch (e) {}
   if (EXT) { const pull = async () => { const o = await chrome.storage.session.get('pending'); if (o.pending) { await chrome.storage.session.remove('pending'); receive(o.pending); } }; const o = await chrome.storage.session.get('pending'); if (o.pending) { await chrome.storage.session.remove('pending'); incoming = o.pending; }
     chrome.storage.session.onChanged.addListener(ch => { if (ch.pending && ch.pending.newValue) pull(); });

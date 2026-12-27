@@ -1,5 +1,5 @@
 // 폰용 서재: 화면 파일을 기기에 보관해 인터넷 없이도 바로 열리게 한다. 기록은 여기서 다루지 않는다(store.js).
-const CACHE = 'seojae-6b83a3bb92', FILES = ['./', 'app.js', 'store.js', 'manifest.webmanifest', 'icon192.png', 'icon512.png'];
+const CACHE = 'seojae-3bda5e7389', FILES = ['./', 'app.js', 'store.js', 'manifest.webmanifest', 'icon192.png', 'icon512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('seojae-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
