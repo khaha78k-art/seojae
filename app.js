@@ -161,7 +161,10 @@ const FONTS = [
   { id: 'pen', name: '손글씨', css: '"Nanum Pen Script"', lh: 1.45, k: 1.35 },
 ];
 const RATIOS = { '4:5': [1080, 1350], '1:1': [1080, 1080], '9:16': [1080, 1920], '3:2': [1350, 900] };
-const STYLE0 = { scene: 'woods', seed: 1, font: 'batang', size: 1, align: 'left', pos: 'middle', ratio: '4:5', ink: 'auto', dim: 0, blur: 0 };
+const TEXT = 38;   // 구절 기본 글자 크기(1080px 폭 기준). 길이와 상관없이 같고, 넘칠 때만 줄인다
+// 예전 카드는 짧을수록 글자가 컸다. 고칠 때 모양이 바뀌지 않도록 예전 크기를 지금 기준의 배율로 바꾼다
+const oldSize = (st, text) => { const n = (text || '').length; return st.v ? st : { ...st, v: 2, size: (n < 30 ? 66 : n < 70 ? 56 : n < 140 ? 47 : n < 260 ? 40 : 34) / TEXT * (st.size || 1) }; };
+const STYLE0 = { v: 2, scene: 'woods', seed: 1, font: 'batang', size: 1, align: 'left', pos: 'middle', ratio: '4:5', ink: 'auto', dim: 0, blur: 0 };
 function wrapText(g, text, max) {
   const out = [];
   for (const para of text.split('\n')) {
@@ -199,9 +202,9 @@ async function drawCard(cv, st, q, photo) {
   } else { const s = drawScene(g, w, h, st.scene, st.seed); if (ink === 'auto') ink = s.ink; }
   if (st.dim) { g.fillStyle = ink === 'light' ? `rgba(18,14,20,${st.dim})` : `rgba(250,246,242,${st.dim})`; g.fillRect(0, 0, w, h); }
   const m = w * .115, mw = w - m * 2;
-  const metaH = meta1 || meta2 ? 40 + (meta1 ? 50 : 0) + (meta2 ? 42 : 0) : 0, room = h - m * 2 - (metaH ? metaH + 50 : 0);
+  const metaH = meta1 || meta2 ? 34 + (meta1 ? 40 : 0) + (meta2 ? 34 : 0) : 0, room = h - m * 2 - (metaH ? metaH + 50 : 0);
   const font = s => { g.font = `${s}px ${F.css}, "Gowun Batang", serif`; };
-  const n = (q.text || '').length; let size = (n < 30 ? 66 : n < 70 ? 56 : n < 140 ? 47 : n < 260 ? 40 : 34) * (F.k || 1) * st.size, lines;
+  let size = TEXT * (F.k || 1) * st.size, lines;
   for (; ; size *= .95) { font(size); lines = wrapText(g, q.text || '', mw); if (size < 13 || lines.length * size * F.lh <= room) break; }
   const lh = size * F.lh, th = lines.length * lh, cx = st.align === 'center' ? w / 2 : m;
   let y = st.pos === 'top' ? m : st.pos === 'bottom' ? m + room - th : m + (room - th) / 2;
@@ -212,10 +215,10 @@ async function drawCard(cv, st, q, photo) {
   for (const l of lines) { g.fillText(l, cx, y + lh / 2); y += lh; }
   g.shadowBlur = 0;
   if (metaH) {
-    paint(metaInk); let my = h - m - metaH; g.globalAlpha = .6; g.fillRect(st.align === 'center' ? w / 2 - 24 : m, my, 48, 2); my += 40; g.globalAlpha = 1;
+    paint(metaInk); let my = h - m - metaH; g.globalAlpha = .6; g.fillRect(st.align === 'center' ? w / 2 - 24 : m, my, 48, 2); my += 34; g.globalAlpha = 1;
     const fit = (t, s) => { do g.font = `${s}px "Gowun Batang", serif`; while (g.measureText(t).width > mw && (s -= 1) > 14); };
-    if (meta1) { fit(meta1, 38); g.fillText(meta1, cx, my + 16); my += 50; }
-    if (meta2) { fit(meta2, 29); g.globalAlpha = .9; g.fillText(meta2, cx, my + 12); }
+    if (meta1) { fit(meta1, 28); g.fillText(meta1, cx, my + 12); my += 40; }
+    if (meta2) { fit(meta2, 24); g.globalAlpha = .9; g.fillText(meta2, cx, my + 10); }
   }
   cv.width = w; cv.height = h; cv.getContext('2d').drawImage(tmp, 0, 0);
 }
@@ -243,9 +246,10 @@ Store.transport = async (p, c) => {
   if (GAS) return new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no).api(body));
   return (await fetch(c.url, { method: 'POST', body, credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: AbortSignal.timeout(300000) })).text();
 };
-if (GAS) Store.durable = false;   // 구글 화면 안에서는 기기 저장이 지워질 수 있어, 드라이브에 닿을 때까지 기다린다
+if (GAS) Store.durable = false;   // 구글 화면 안에서는 기기 저장이 지워질 수 있다. 그래도 기다리지 않고 뒤에서 보내되, 다 보내기 전에 창을 닫으면 알린다
+addEventListener('beforeunload', e => { if (!Store.durable && db.pending) { e.preventDefault(); e.returnValue = ''; } });
 Store.onchange = what => { if (what === 'cfg') { if (!GAS) location.reload(); } else refresh(); };
-const LOCAL = { file: 1, thumb: 1, photo: 1, upd: 1 };
+const LOCAL = { dirs: 1, sorted: 1, file: 1, thumb: 1, photo: 1, upd: 1 };
 let sig = '', seq = 0, sending = 0, fails = 0, retryT, lastPull = 0, lastErr = '';
 async function refresh() {
   const n = ++seq, v = await Store.view(); if (n !== seq) return; db = v; synced = !!v.at; pill();
@@ -253,7 +257,7 @@ async function refresh() {
   if (!cfg.pw || (state.v !== 'home' && state.v !== 'book') || query || document.querySelector('dialog')) return;
   const y = scrollY; render(); scrollTo(0, y);
 }
-async function commit(a, p, blobs) { const r = await Store.commit(a, p, blobs); await refresh(); const k = kick(); if (!Store.durable) await k; return r; }
+async function commit(a, p, blobs) { const r = await Store.commit(a, p, blobs); await refresh(); kick(); if (EXT) chrome.runtime.sendMessage('send').catch(() => {}); return r; }   // 옆 패널을 바로 닫아도 bg.js가 이어서 보낸다
 async function kick(pull, say) {
   if (!cfg.pw) return false; clearTimeout(retryT); sending++; pill(); let ok = false;
   try { const notes = await Store.run({ pull }); ok = true; fails = 0; lastErr = ''; if (pull) lastPull = Date.now(); if (notes.length) toast(notes[0], 6000); }
@@ -267,7 +271,7 @@ async function kick(pull, say) {
 addEventListener('online', () => kick(true));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastPull > 6e4) kick(true); });
 const pillEl = h('button', { id: 'sync', hidden: true, style: 'position:fixed;left:12px;bottom:max(12px,env(safe-area-inset-bottom,0px));z-index:4;background:var(--wall2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 14px;font-size:14px;min-height:40px', onclick: () => kick(true, true) }); document.body.append(pillEl);
-function pill() { pillEl.hidden = !db.pending || state.v === 'studio' || !cfg.pw; pillEl.textContent = sending ? `드라이브로 보내는 중 · ${db.pending}개` : `동기화 안 됨 ${db.pending}개 · 다시 보내기`; pillEl.title = lastErr; }
+function pill() { pillEl.hidden = !db.pending || state.v === 'studio' || state.v === 'item' || !cfg.pw; pillEl.textContent = sending ? `드라이브로 보내는 중 · ${db.pending}개${Store.durable ? '' : ' · 창을 닫지 마세요'}` : `동기화 안 됨 ${db.pending}개 · 다시 보내기`; pillEl.title = lastErr; }
 async function busy(btn, label, fn) {
   const t = btn.textContent; btn.disabled = true; btn.textContent = label;
   try { return await fn(); } catch (e) { toast(e.message, 6000); } finally { btn.disabled = false; btn.textContent = t; }
@@ -275,8 +279,10 @@ async function busy(btn, label, fn) {
 
 // ── 파일 다루기
 const unb64 = (s, mime) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Blob([u], { type: mime }); };
+// toBlob은 브라우저가 한가해질 때까지 1초쯤 미루기도 해서, 바로 만들어 내는 방법을 쓴다
+const jpeg = (c, q) => unb64(c.toDataURL('image/jpeg', q).split(',')[1], 'image/jpeg');
 const loadImg = blob => new Promise((ok, no) => { const i = new Image(), u = URL.createObjectURL(blob); i.onload = () => { ok(i); setTimeout(() => URL.revokeObjectURL(u), 1e4); }; i.onerror = () => no(new Error('이미지를 열 수 없어요.')); i.src = u; });
-async function shrink(src, max, q) { const k = Math.min(1, max / Math.max(src.width, src.height)), c = document.createElement('canvas'); c.width = Math.max(1, src.width * k); c.height = Math.max(1, src.height * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height); return new Promise(r => c.toBlob(r, 'image/jpeg', q)); }
+async function shrink(src, max, q) { const k = Math.min(1, max / Math.max(src.width, src.height)), c = document.createElement('canvas'); c.width = Math.max(1, src.width * k); c.height = Math.max(1, src.height * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height); return jpeg(c, q); }
 const plain = html => { const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,style,noscript').forEach(x => x.remove()); d.querySelectorAll('p,div,li,tr,br,h1,h2,h3,h4,h5,h6,blockquote,section,article').forEach(x => x.after('\n')); return (d.body.textContent || '').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim(); };
 async function sendFile(f, book) {
   if (f.size > 25e6) throw new Error(f.name + ': 25MB보다 큰 파일은 담을 수 없어요.');
@@ -296,7 +302,7 @@ async function importFiles(files, bookId) {
   let n = 0, last; for (const f of files) { toast(`담는 중… ${n + 1}/${files.length}`, 60000); try { last = await sendFile(f, book); if (!book.id) { delete book.title; book.id = last.book.id; } n++; } catch (e) { toast(e.message, 6000); await new Promise(r => setTimeout(r, 1800)); } }
   if (last) { toast(`『${last.book.title}』에 ${n}개 꽂았어요`); go({ v: 'book', id: last.book.id }); }
 }
-const chooseFiles = bookId => { const i = h('input', { type: 'file', multiple: true, accept: 'image/*,.html,.htm,.txt,.md' }); i.onchange = () => importFiles(i.files, bookId); i.click(); };
+const chooseFiles = (bookId, accept) => { const i = h('input', { type: 'file', multiple: true, accept: accept || '.html,.htm,.txt,.md' }); i.onchange = () => importFiles(i.files, bookId); i.click(); };
 
 // 미리보기 이미지: 한 번 받은 건 기기에 보관
 const mem = new Map(), itemOf = id => db.items.find(i => i.id === id);
@@ -319,7 +325,8 @@ const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecti
 // ── 화면 이동
 function go(s, replace) { state = s; try { history[replace ? 'replaceState' : 'pushState'](s, ''); } catch (e) {} render(); scrollTo(0, 0); }
 addEventListener('popstate', e => { document.querySelectorAll('dialog').forEach(d => d.close()); state = e.state || { v: 'home' }; render(); });
-const back = to => h('button', { class: 'b q', onclick: () => go(to || { v: 'home' }) }, to ? '책으로' : '서재로');
+const back = to => h('button', { class: 'b q', onclick: () => go(to || { v: 'home' }) }, to ? '← 책으로' : '← 서재로');
+const driveLink = id => id ? h('a', { class: 'b q', href: 'https://drive.google.com/drive/folders/' + id, target: '_blank', rel: 'noreferrer' }, '드라이브에서 열기') : null;   // 아직 드라이브로 보내지 않은 책은 폴더가 없다
 function render() {
   if (!cfg.pw || (!GAS && !cfg.url)) return setup();
   pill(); const V = { home, book: bookView, item: itemView, studio, settings }[state.v] || home; $app.replaceChildren(...[V()].flat());
@@ -331,22 +338,35 @@ const hash = s => [...String(s)].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 
 const day = t => new Date(t).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
 const newest = a => [...a].sort((x, y) => y.at - x.at);
 
-function tile(it, showBook) {
-  const b = bookOf(it.book) || {}, kind = { html: 'HTML', image: '이미지', text: it.mime === 'text/markdown' ? 'MD' : '글', card: '카드' }[it.kind];
-  const t = h('button', { class: 'tile', onclick: () => go({ v: 'item', id: it.id }) });
+// 분류: 이미지(만든 것과 올린 것), HTML, 글. 드라이브의 책 폴더 안에서도 같은 이름의 폴더로 나뉜다(Code.gs)
+const GROUPS = [['', '전체'], ['image', '이미지'], ['html', 'HTML'], ['text', '글']], groupOf = it => it.kind === 'card' ? 'image' : it.kind;
+const inGroup = (a, f) => f ? a.filter(i => groupOf(i) === f) : a;
+const search = (a, q) => { const k = (q || '').trim().toLowerCase(); return k ? a.filter(i => { const b = bookOf(i.book) || {}; return [i.text, i.name, b.title, b.author].join(' ').toLowerCase().includes(k); }) : a; };
+function tabs(items, onpick) {
+  const s = h('div', { class: 'tabs', role: 'group', 'aria-label': '분류' });
+  GROUPS.forEach(([v, t]) => { const n = inGroup(items, v).length; if (v === 'text' && !n && state.f !== v) return;
+    s.append(h('button', { type: 'button', 'aria-pressed': String((state.f || '') === v), onclick: e => { state = { ...state, f: v }; try { history.replaceState(state, ''); } catch (x) {} [...s.children].forEach(c => c.setAttribute('aria-pressed', String(c === e.currentTarget))); onpick(); } }, t, h('i', {}, String(n)))); });
+  return s;
+}
+// 보기 화면에서 좌우로 넘길 순서: 열었던 목록과 같다
+function listOf(from) { const b = from.v === 'book' && (bookOf(from.id) || {}).id; return newest(search(inGroup(b ? db.items.filter(i => i.book === b) : db.items, from.f), from.q)); }
+
+function tile(it, showBook, from) {
+  const b = bookOf(it.book) || {}, kind = { html: 'HTML', image: '이미지', text: it.mime === 'text/markdown' ? 'MD' : '글', card: '이미지' }[it.kind];
+  const t = h('button', { class: 'tile', onclick: () => go({ v: 'item', id: it.id, from }) });
   if (it.thumb) { const i = h('img', { alt: it.text ? it.text.slice(0, 200) : it.name || '이미지' }); if (it.style) { const r = RATIOS[it.style.ratio] || RATIOS['4:5']; i.style.aspectRatio = r[0] + '/' + r[1]; } i._it = it; seen.observe(i); t.append(i); if (it.kind === 'card' && !showBook) return t; }
   else { if (it.name) t.append(h('h3', {}, it.name)); t.append(h('p', {}, it.text || '')); }
   t.append(h('small', {}, (showBook ? (b.title || '') + ' · ' : '') + kind)); return t;
 }
-const grid = (items, sb) => { const g = h('div', { class: 'grid' }), a = newest(items); let n = 0; const more = h('button', { class: 'b q', onclick: add }, '더 보기'); function add() { a.slice(n, n += 60).forEach(i => g.append(tile(i, sb))); more.hidden = n >= a.length; } add(); return [g, more.hidden ? null : h('div', { class: 'row', style: 'padding-bottom:60px' }, more)].filter(Boolean); };
+const grid = (items, sb, from) => { const g = h('div', { class: 'grid' }), a = newest(items); let n = 0; const more = h('button', { class: 'b q', onclick: add }, '더 보기'); function add() { a.slice(n, n += 60).forEach(i => g.append(tile(i, sb, from))); more.hidden = n >= a.length; } add(); return [g, more.hidden ? null : h('div', { class: 'row', style: 'padding-bottom:60px' }, more)].filter(Boolean); };
 
 function home() {
   const quotes = db.items.filter(i => (i.kind === 'card' || i.kind === 'text') && i.text && i.text.length < 260 && !i.name), d = new Date(), key = d.getFullYear() * 400 + d.getMonth() * 31 + d.getDate();
   const q = quotes.length ? quotes[hash('d' + key) % quotes.length] : null, st = q && q.style && q.style.scene !== 'photo' ? q.style : { scene: ['woods', 'nebula', 'aquarelle', 'violet', 'field'][key % 5], seed: key % 50 + 1 };
   const cv = h('canvas', { 'aria-hidden': 'true' }), ink = sceneOf(st.scene).ink, qb = q && bookOf(q.book);
   const hero = h('section', { class: 'hero' + (ink === 'dark' ? ' dark' : '') }, cv, h('div', { class: 'pad' },
-    h('header', {}, h('h1', {}, '서재'), h('button', { class: 'b', onclick: () => go({ v: 'settings' }) }, '설정'), h('button', { class: 'b', onclick: () => chooseFiles() }, '파일'), h('button', { class: 'b main', onclick: () => compose() }, '구절 담기')),
-    q ? h('button', { class: 'open', onclick: () => go({ v: 'item', id: q.id }) }, h('blockquote', {}, q.text), h('cite', { style: 'display:block' }, [qb && qb.title !== INBOX && qb.title, qb && qb.author].filter(Boolean).join(', ')))
+    h('header', {}, h('h1', {}, '서재'), h('button', { class: 'b', onclick: () => go({ v: 'settings' }) }, '설정'), h('button', { class: 'b', onclick: () => chooseFiles() }, 'HTML 담기'), h('button', { class: 'b main', onclick: () => compose() }, '이미지 담기')),
+    q ? h('button', { class: 'open', onclick: () => go({ v: 'item', id: q.id, from: { v: 'home' } }) }, h('blockquote', {}, q.text), h('cite', { style: 'display:block' }, [qb && qb.title !== INBOX && qb.title, qb && qb.author].filter(Boolean).join(', ')))
       : h('blockquote', {}, synced ? '마음에 남은 문장을\n여기에 꽂아 두세요.' : '책장을 여는 중이에요.')));
   photosReady.then(() => requestAnimationFrame(() => { const w = cv.clientWidth, H = cv.clientHeight, k = Math.min(devicePixelRatio || 1, 2); if (!w) return; cv.width = w * k; cv.height = H * k; const g = cv.getContext('2d'); drawScene(g, cv.width, cv.height, st.scene, st.seed); g.fillStyle = lin(g, 0, 0, 0, cv.height, ...(ink === 'dark' ? ['rgba(250,245,242,0)', 'rgba(250,245,242,.45)'] : ['rgba(20,14,24,.05)', 'rgba(20,14,24,.42)'])); g.fillRect(0, 0, cv.width, cv.height); }));
   const cnt = {}; db.items.forEach(i => cnt[i.book] = (cnt[i.book] || 0) + 1);
@@ -354,21 +374,22 @@ function home() {
     return h('div', { class: 'slot' }, h('button', { class: 'spine', style: `${hue(b)};width:${Math.min(40 + n * 2.5, 92)}px;height:${152 + x % 7 * 7}px`, title: `${b.title}${by(b) ? ' · ' + by(b) : ''}`, 'aria-label': `${b.title}, 기록 ${n}개`, onclick: () => go({ v: 'book', id: b.id }) }, h('b', {}, b.title), h('i', {}, String(n)))); }),
     h('div', { class: 'slot' }, h('button', { class: 'spine new', onclick: () => editBook() }, h('b', {}, '새 책 꽂기'))));
   const list = h('div', {}), head = h('h2', {}, '');
-  const fill = () => { const k = query.trim().toLowerCase(); head.textContent = k ? '찾은 기록' : '최근에 꽂은 것';
-    const r = k ? db.items.filter(i => { const b = bookOf(i.book) || {}; return [i.text, i.name, b.title, b.author].join(' ').toLowerCase().includes(k); }) : db.items;
-    list.replaceChildren(...(r.length ? grid(k ? r : newest(r).slice(0, 24), true) : [h('div', { class: 'empty' }, h('b', {}, k ? `"${query}"이(가) 들어간 기록이 없어요.` : synced ? '아직 꽂힌 기록이 없어요.' : ''), !k && synced ? '구절을 붙여넣어 카드로 만들거나, 이미지·HTML·TXT 파일을 이 화면에 끌어다 놓으세요.' : '')])); };
+  const fill = () => { const k = query.trim().toLowerCase(); head.textContent = k ? '찾은 기록' : state.f ? GROUPS.find(x => x[0] === state.f)[1] : '최근에 꽂은 것';
+    const f = state.f || '', r = search(inGroup(db.items, f), k);
+    list.replaceChildren(...(r.length ? grid(k || f ? r : newest(r).slice(0, 24), true, { v: 'home', f, q: k }) : [h('div', { class: 'empty' }, h('b', {}, k ? `"${query}"이(가) 들어간 기록이 없어요.` : synced ? (f ? '이 분류에는 아직 없어요.' : '아직 꽂힌 기록이 없어요.') : ''), !k && synced ? '구절을 붙여넣어 이미지로 만들거나, 이미지·HTML·TXT 파일을 이 화면에 끌어다 놓으세요.' : '')])); };
   fill(); const s = h('input', { type: 'search', id: 'q', placeholder: '구절, 책, 작가 찾기', 'aria-label': '찾기', value: query, oninput: () => { query = s.value; fill(); } });
-  return [hero, h('div', { class: 'pad' }, shelf, h('div', { class: 'bar' }, head, s), list)];
+  return [hero, h('div', { class: 'pad' }, shelf, h('div', { class: 'bar' }, head, driveLink(db.folder), s), db.items.length ? tabs(db.items, fill) : null, list)];
 }
 
 function bookView() {
-  const b = bookOf(state.id); if (!b) return home(); const items = db.items.filter(i => i.book === b.id);
-  return [h('section', { class: 'bookhead', style: hue(b) }, h('div', { class: 'pad' }, h('div', { class: 'top' }, back(), h('span', { class: 'grow' }), h('button', { class: 'b q', onclick: () => editBook(b) }, '책 정보')),
-    h('div', { class: 't' }, h('h2', {}, b.title), h('p', {}, [by(b), `기록 ${items.length}개`].filter(Boolean).join(' · ')), h('div', { class: 'row', style: 'margin-top:20px' }, h('button', { class: 'b', onclick: () => compose({ bookId: b.id }) }, '구절 담기'), h('button', { class: 'b q', onclick: () => chooseFiles(b.id) }, '파일 꽂기'))))),
-  h('div', { class: 'pad', style: 'padding-top:22px' }, items.length ? grid(items) : h('div', { class: 'empty' }, h('b', {}, '첫 구절을 기다리는 책이에요.')))];
+  const b = bookOf(state.id); if (!b) return home(); const items = db.items.filter(i => i.book === b.id), list = h('div', {});
+  const fill = () => { const r = inGroup(items, state.f); list.replaceChildren(...(r.length ? grid(r, false, { v: 'book', id: b.id, f: state.f || '' }) : [h('div', { class: 'empty' }, h('b', {}, items.length ? '이 분류에는 아직 없어요.' : '첫 기록을 기다리는 책이에요.'))])); }; fill();
+  return [h('section', { class: 'bookhead', style: hue(b) }, h('div', { class: 'pad' }, h('div', { class: 'top' }, back(), h('span', { class: 'grow' }), h('button', { class: 'b q', onclick: () => editBook(b) }, '책 수정'), h('button', { class: 'b q', onclick: e => deleteBook(b, e.currentTarget) }, '책 삭제')),
+    h('div', { class: 't' }, h('h2', {}, b.title), h('p', {}, [by(b), `기록 ${items.length}개`].filter(Boolean).join(' · ')), h('div', { class: 'row', style: 'margin-top:20px' }, h('button', { class: 'b', onclick: () => compose({ bookId: b.id }) }, '이미지 담기'), h('button', { class: 'b q', onclick: () => chooseFiles(b.id) }, 'HTML 담기'), driveLink(b.folder))))),
+  h('div', { class: 'pad', style: 'padding-top:22px' }, items.length ? tabs(items, fill) : null, list)];
 }
 
-const dlName = it => (it.name || (it.text || '카드').slice(0, 30)).replace(/[\\/:*?"<>|\n]+/g, ' ').trim();
+const dlName = it => (it.name || (it.text || '이미지').slice(0, 30)).replace(/[\\/:*?"<>|\n]+/g, ' ').trim();
 const EXTS = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'text/html': '.html', 'text/plain': '.txt', 'text/markdown': '.md' };
 function fileName(it) { let n = dlName(it) || '이름 없음', x = EXTS[it.mime] || ''; if (x && n.toLowerCase().endsWith(x)) x = ''; return n + x; }
 async function getFile(it, which) {   // 기기에 있으면 바로, 없을 때만 드라이브에서
@@ -379,33 +400,93 @@ async function getFile(it, which) {   // 기기에 있으면 바로, 없을 때�
 }
 function download(f) { const a = h('a', { href: URL.createObjectURL(f.blob), download: f.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
 const copy = async t => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = h('textarea', { value: t }); document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); } toast('복사했어요'); };
+// HTML 안에서 도는 부분: 가로 폭에 맞추고, 크기 조절과 좌우 넘기기를 이어 준다. 글자 그대로 꺼내 HTML에 넣기도 하므로 바깥 것을 쓰면 안 된다
+function inFrame(w, k, nav) {
+  var d = w.document, r = d.documentElement, x = 0, y = 0, on = false;
+  function fit() {
+    if (!d.body) return; r.style.zoom = 1;
+    var W = w.innerWidth, need = Math.max(r.scrollWidth, d.body.scrollWidth);
+    r.style.zoom = (need > W + 1 ? r.clientWidth / need : 1) * k;
+  }
+  w.addEventListener('load', fit); w.addEventListener('resize', fit); d.addEventListener('DOMContentLoaded', fit); fit();
+  d.addEventListener('keydown', function (e) { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === 'ArrowLeft') nav(-1); if (e.key === 'ArrowRight') nav(1); if (e.key === 'Escape') nav(0); });
+  d.addEventListener('touchstart', function (e) { on = e.touches.length === 1 && r.scrollWidth <= r.clientWidth + 2; x = e.touches[0].clientX; y = e.touches[0].clientY; }, { passive: true });
+  d.addEventListener('touchend', function (e) { var t = e.changedTouches[0], a = t.clientX - x, b = t.clientY - y; if (on && Math.abs(a) > 70 && Math.abs(a) > Math.abs(b) * 2) nav(a < 0 ? 1 : -1); on = false; });
+  return function (n) { k = n; fit(); };
+}
+function htmlFrame(src, title, k, nav) {
+  const css = '<style>:where(img,video){max-width:100%;height:auto}</style>', put = s => { const m = src.match(/<head(\s[^>]*)?>/i) || src.match(/<html(\s[^>]*)?>/i) || src.match(/^\s*<!doctype[^>]*>/i), i = m ? m.index + m[0].length : 0; return src.slice(0, i) + s + src.slice(i); };
+  if (EXT) {   // 확장 화면에서는 HTML 속 스크립트가 원래 막힌다. 스크립트를 끈 채로 밖에서 맞춘다
+    let set; const f = h('iframe', { sandbox: 'allow-same-origin', title, srcdoc: put(css) }); f.onload = () => { set = inFrame(f.contentWindow, k, nav); }; f._zoom = n => { k = n; if (set) set(n); }; return f;
+  }
+  const js = '(' + inFrame + ')(window,' + k + ',function(n){parent.postMessage({seojae:n},"*")})';
+  const f = h('iframe', { sandbox: 'allow-scripts', title, srcdoc: put(css + '<scr' + 'ipt>(function(){var z=' + js + ';addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.seojaeZoom)z(e.data.seojaeZoom)})})()</scr' + 'ipt>') });
+  f._nav = nav; f._zoom = n => f.contentWindow.postMessage({ seojaeZoom: n }, '*'); return f;
+}
+addEventListener('message', e => { const f = document.querySelector('.stage iframe'); if (f && f._nav && e.source === f.contentWindow && e.data && [-1, 0, 1].includes(e.data.seojae)) f._nav(e.data.seojae); });
+// 이미지: 화면에 맞춰 가운데에. 누르면 그 자리를 확대하고, 확대한 동안에는 끌어서 옮긴다
+const ROOMY = matchMedia('(hover:hover) and (min-width:700px)'); let picW = '100%';   // 넘길 때 버튼이 튀지 않게 앞 이미지의 폭에서 시작한다
+function imageStage(stage) {
+  let img = null, k = 1, small = false, drag = null, moved = false;
+  const size = () => { if (!img || !img.naturalWidth || !stage.clientWidth) return; const s = Math.min((stage.clientWidth - (ROOMY.matches ? 112 : 0)) / img.naturalWidth, stage.clientHeight / img.naturalHeight, small ? Infinity : 1); img.style.width = picW = img.naturalWidth * s * k + 'px'; stage.parentNode.style.setProperty('--w', picW); stage.classList.toggle('big', k > 1); };
+  const zoom = (n, e) => {
+    if (!img) return; n = Math.min(6, Math.max(1, n)); const a = img.getBoundingClientRect(), s = stage.getBoundingClientRect(), px = e ? e.clientX : s.left + s.width / 2, py = e ? e.clientY : s.top + s.height / 2, fx = (px - a.left) / a.width, fy = (py - a.top) / a.height;
+    k = n; size(); const b = img.getBoundingClientRect(); stage.scrollLeft += b.left + b.width * fx - px; stage.scrollTop += b.top + b.height * fy - py;
+  };
+  stage.onpointerdown = e => { moved = false; if (e.pointerType === 'mouse' && e.button === 0 && k > 1) { drag = [e.clientX, e.clientY, stage.scrollLeft, stage.scrollTop]; } };
+  stage.onpointermove = e => { if (!drag) return; if (!(e.buttons & 1)) { drag = null; return; } const x = e.clientX - drag[0], y = e.clientY - drag[1]; if (Math.abs(x) + Math.abs(y) > 5) moved = true; stage.scrollLeft = drag[2] - x; stage.scrollTop = drag[3] - y; };
+  stage.onpointerup = stage.onpointerleave = () => { drag = null; };
+  stage.onclick = e => { if (e.target === img && !moved) zoom(k > 1 ? 1 : 2.5, e); };
+  new ResizeObserver(size).observe(stage);
+  return { zoom, get k() { return k; }, show(i, isThumb) { i.draggable = false; const on = () => { img = i; small = isThumb; if (i.parentNode !== stage) stage.replaceChildren(i); size(); }; if (isThumb) { stage.replaceChildren(i); i.onload = () => { if (i.parentNode) on(); }; } else i.onload = () => { on(); URL.revokeObjectURL(i.src); }; } };
+}
+let turn = null;   // 지금 보기 화면의 좌우 넘기기 (자판용)
+document.addEventListener('keydown', e => { if (state.v !== 'item' || !turn || e.altKey || e.ctrlKey || e.metaKey || document.querySelector('dialog') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; const d = { ArrowLeft: -1, ArrowRight: 1, Escape: 0 }[e.key]; if (d != null) { e.preventDefault(); turn(d); } });
 function itemView() {
-  const it = db.items.find(i => i.id === state.id); if (!it) return home(); const b = bookOf(it.book) || {}; let file;
-  const stage = h('div', {}, '불러오는 중…'), dl = h('button', { class: 'b', disabled: true, onclick: () => download(file) }, '내려받기');
-  const share = h('button', { class: 'b q', hidden: true, onclick: () => navigator.share({ files: [new File([file.blob], file.name, { type: file.blob.type })] }).catch(() => {}) }, '공유');
-  if (it.thumb) { const i = h('img', { alt: '' }); thumb(i, it); stage.replaceChildren(i); }
+  const it = itemOf(state.id); if (!it) return home(); const b = bookOf(it.book) || {}, from = state.from || { v: 'book', id: it.book }; let file;
+  let all = listOf(from), at = all.findIndex(i => i.id === it.id); if (at < 0) { all = [it]; at = 0; }
+  // 목록에서 들어왔으면 그 목록으로 되돌아간다. 그래야 폰의 뒤로가기를 눌렀을 때 닫은 화면이 다시 열리지 않는다
+  let left = false;   // 닫기를 빠르게 두 번 눌러도 한 번만
+  const leave = r => left ? null : (left = true, !r && state.from && history.state && history.state.id === state.id && history.state.from) ? history.back() : go(from.v === 'book' ? { v: 'book', id: from.id, f: from.f } : { v: 'home', f: from.f }, r);
+  const nav = turn = d => { if (!d) return leave(); const n = all[at + d]; if (n) go({ v: 'item', id: n.id, from }, true); };
+  const pic = groupOf(it) === 'image', stage = h('div', { class: 'stage' }, h('p', { class: 'note' }, '불러오는 중…')), S = pic && imageStage(stage), s = (label, fn, x) => h('button', { class: 's', type: 'button', onclick: fn, ...x }, label);
+  const dl = s('내려받기', () => download(file), { disabled: true }), share = s('공유', () => navigator.share({ files: [new File([file.blob], file.name, { type: file.blob.type })] }).catch(() => {}), { hidden: true });
+  // 글과 HTML의 글자 배율은 다음에 열 때도 이어진다
+  let k = pic ? 1 : ls.get('zoom') || 1, frame = null, txt = null;
+  const zoom = n => { if (pic) return S.zoom(n); k = Math.min(3, Math.max(.5, Math.round(n * 100) / 100)); ls.set('zoom', k); if (frame) frame._zoom(k); if (txt) txt.style.fontSize = 18 * k + 'px'; };
+  const by1 = d => zoom(pic ? S.k * (d > 0 ? 1.5 : 1 / 1.5) : k + d * .1);
+  if (pic && it.thumb) { const i = h('img', { alt: '' }); S.show(i, true); thumb(i, it); }
   getFile(it).then(async f => { file = f; dl.disabled = false; try { if (navigator.canShare && navigator.canShare({ files: [new File([f.blob], f.name, { type: f.blob.type })] })) share.hidden = false; } catch (e) {}
-    if (it.kind === 'html') stage.replaceChildren(h('iframe', { sandbox: 'allow-scripts', title: it.name || 'HTML', srcdoc: await f.blob.text() }));
-    else if (it.kind === 'text') { it._full = await f.blob.text(); stage.replaceChildren(h('div', { class: 'txt' }, it._full)); }
-    else stage.replaceChildren(h('img', { src: URL.createObjectURL(f.blob), alt: it.text || it.name || '' }));
+    if (it.kind === 'html') stage.replaceChildren(frame = htmlFrame(await f.blob.text(), it.name || 'HTML', k, nav));
+    else if (it.kind === 'text') { it._full = await f.blob.text(); stage.replaceChildren(txt = h('div', { class: 'txt' }, it._full)); zoom(k); }
+    else { const i = h('img', { alt: it.text || it.name || '' }); S.show(i); i.src = URL.createObjectURL(f.blob); }
   }).catch(e => stage.replaceChildren(h('p', { class: 'err' }, e.message)));
-  return h('div', { class: 'pad' }, h('div', { class: 'top' }, back(b.id && { v: 'book', id: b.id })), h('div', { class: 'view' }, stage, h('div', { class: 'side' },
-    h('div', {}, h('h2', {}, b.title || ''), h('p', { class: 'note' }, [by(b), it.page && (/^\d+$/.test(it.page) ? it.page + '쪽' : it.page)].filter(Boolean).join(' · ')), h('p', { class: 'note' }, day(it.at) + '에 꽂음'), it.name ? h('p', { class: 'note' }, it.name) : null,
-      it.url && /^https?:/.test(it.url) ? h('a', { href: it.url, target: '_blank', rel: 'noreferrer', style: 'color:inherit' }, '담아 온 곳 열기') : null),
-    h('div', { class: 'row' }, dl, share, it.text && it.kind !== 'html' ? h('button', { class: 'b q', onclick: () => copy(it._full || it.text) }, '글 복사') : null),
-    h('div', { class: 'row' }, it.kind === 'card' ? h('button', { class: 'b q', onclick: () => compose({ edit: it.id }) }, '카드 고치기') : null,
-      it.kind === 'text' ? h('button', { class: 'b q', onclick: async e => { if (it.more && !it._full && !await busy(e.currentTarget, '글을 받는 중…', async () => it._full = await (await getFile(it)).blob.text())) return; compose({ edit: it.id, full: it._full }); } }, '고치기 · 카드로 만들기') : null,
-      h('button', { class: 'b q', onclick: async e => { const btn = e.currentTarget, to = await pickBook('어느 책으로 옮길까요?'); if (to) busy(btn, '옮기는 중…', async () => { const r = await commit('update', { item: { id: it.id }, book: to }); toast(`『${r.book.title}』(으)로 옮겼어요`); render(); }); } }, '다른 책으로'),
-      h('button', { class: 'b q bad', onclick: async e => { const btn = e.currentTarget; if (await ask('이 기록을 지울까요?', '구글 드라이브 휴지통으로 옮겨져요.', '지우기')) busy(btn, '지우는 중…', async () => { await commit('remove', { id: it.id }); go({ v: 'book', id: it.book }, true); }); } }, '지우기')))));
+  let tx = 0, ty = 0, one = false;   // 손가락으로 넘기기: 확대하지 않았을 때만
+  stage.addEventListener('touchstart', e => { one = e.touches.length === 1 && !(S && S.k > 1) && !(window.visualViewport && visualViewport.scale > 1.05); tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  stage.addEventListener('touchend', e => { const t = e.changedTouches[0], x = t.clientX - tx, y = t.clientY - ty; if (one && Math.abs(x) > 60 && Math.abs(x) > Math.abs(y) * 1.5) nav(x < 0 ? 1 : -1); one = false; });
+  const arrow = (d, t, l) => h('button', { class: 'arrow ' + (d < 0 ? 'l' : 'r'), type: 'button', 'aria-label': l, disabled: !all[at + d], onclick: () => nav(d) }, t);
+  const info = [b.title, by(b), it.page && (/^\d+$/.test(it.page) ? it.page + '쪽' : it.page), it.name, day(it.at)].filter(Boolean).join(' · ');
+  return h('div', { class: 'viewer' },
+    h('div', { class: 'head' }, h('button', { class: 'b q', type: 'button', onclick: () => leave() }, from.v === 'book' ? '← 책으로' : '← 서재로'), h('span', { class: 'info', title: info }, info), h('button', { class: 'b q', type: 'button', onclick: () => leave() }, '✕ 닫기')),
+    h('div', { class: 'mid ' + groupOf(it), style: pic ? '--w:' + picW : null }, stage, arrow(-1, '‹', '이전'), arrow(1, '›', '다음')),
+    h('div', { class: 'tools' }, h('div', { class: 'line acts' }, s('‹', () => nav(-1), { 'aria-label': '이전', disabled: !all[at - 1] }), h('span', { class: 'n' }, `${at + 1} / ${all.length}`), s('›', () => nav(1), { 'aria-label': '다음', disabled: !all[at + 1] }),
+      s('−', () => by1(-1), { 'aria-label': '작게' }), s('맞춤', () => zoom(1)), s('+', () => by1(1), { 'aria-label': '크게' }), dl, share,
+        it.text && it.kind !== 'html' ? s('글 복사', () => copy(it._full || it.text)) : null,
+        it.kind === 'card' ? s('이미지 고치기', () => compose({ edit: it.id })) : null,
+        it.kind === 'text' ? s('고치기 · 이미지로 만들기', async e => { if (it.more && !it._full && !await busy(e.currentTarget, '글을 받는 중…', async () => it._full = await (await getFile(it)).blob.text())) return; compose({ edit: it.id, full: it._full }); }) : null,
+        it.url && /^https?:/.test(it.url) ? h('a', { class: 's', href: it.url, target: '_blank', rel: 'noreferrer' }, '담아 온 곳') : null,
+        s('다른 책으로', async e => { const btn = e.currentTarget, to = await pickBook('어느 책으로 옮길까요?'); if (to) busy(btn, '옮기는 중…', async () => { const r = await commit('update', { item: { id: it.id }, book: to }); toast(`『${r.book.title}』(으)로 옮겼어요`); render(); }); }),
+        s('지우기', async e => { const btn = e.currentTarget; if (await ask('이 기록을 지울까요?', '구글 드라이브 휴지통으로 옮겨져요.', '지우기')) busy(btn, '지우는 중…', async () => { await commit('remove', { id: it.id }); leave(true); }); }, { class: 's bad' }))));
 }
 
-// ── 구절 담기 (카드 만들기)
+// ── 이미지 담기 (구절을 이미지로 만들기)
 let draft = null;
 function compose(o) {
-  o = o || {}; const last = ls.get('style') || {};
-  if (o.edit) { const it = db.items.find(i => i.id === o.edit), b = bookOf(it.book) || {}; draft = { edit: it.id, kind: it.kind, text: o.full || it.text, book: b.title, author: b.author, publisher: b.publisher, page: it.page || '', url: it.url, style: { ...STYLE0, ...last, ...it.style }, needPhoto: !!it.photo }; if (draft.style.scene === 'photo' && !it.photo) draft.style.scene = 'woods'; }
+  o = o || {}; const last = ls.get('style') || {}; if (!last.v) delete last.size;   // 예전 기준으로 맞춰 둔 크기는 버리고 새 기본값에서 시작
+  if (o.edit) { const it = db.items.find(i => i.id === o.edit), b = bookOf(it.book) || {}; draft = { edit: it.id, kind: it.kind, text: o.full || it.text, book: b.title, author: b.author, publisher: b.publisher, page: it.page || '', url: it.url, style: { ...STYLE0, ...last, ...(it.style && oldSize(it.style, o.full || it.text)), v: 2 }, needPhoto: !!it.photo }; if (draft.style.scene === 'photo' && !it.photo) draft.style.scene = 'woods'; }
   else { const b = o.bookId && bookOf(o.bookId), saved = !o.text && !b && ls.get('draft');
-    draft = saved || { text: o.text || '', book: b ? b.title : o.title || '', author: b ? b.author : o.author || '', publisher: b ? b.publisher : '', page: '', url: o.url || '', style: { ...STYLE0, ...last, scene: last.scene && last.scene !== 'photo' ? last.scene : 'woods', seed: Math.random() * 999 + 1 | 0 } };
+    if (saved && saved.style && !saved.style.v) Object.assign(saved.style, { v: 2, size: 1 });
+    draft = saved || { text: o.text || '', book: b ? b.title : o.title || '', author: b ? b.author : o.author || '', publisher: b ? b.publisher : '', page: '', url: o.url || '', style: { ...STYLE0, ...last, v: 2, scene: last.scene && last.scene !== 'photo' ? last.scene : 'woods', seed: Math.random() * 999 + 1 | 0 } };
     if (draft.style.scene === 'photo') draft.style.scene = 'woods'; if (draft.book === INBOX) draft.book = ''; }
   if (draft.style.scene !== 'photo') draft.style.scene = sceneOf(draft.style.scene).id;
   draft.id = draft.id || uid(); go({ v: 'studio' });
@@ -414,7 +495,7 @@ function seg(label, opts, get, set) { const s = h('div', { class: 'seg', role: '
 const bookList = () => h('datalist', { id: 'books' }, db.books.filter(b => b.title !== INBOX).map(b => h('option', { value: b.title }, b.author || '')));
 function studio() {
   if (!draft) return home(); const d = draft, st = d.style; let photo = null, newPhoto = null, t, seq = 0;
-  const cv = h('canvas', { role: 'img', 'aria-label': '카드 미리보기' });
+  const cv = h('canvas', { role: 'img', 'aria-label': '이미지 미리보기' });
   const info = () => ({ text: d.text || '여기에 구절이 놓여요', title: d.book, author: d.author, publisher: d.publisher, page: d.page });
   const draw = async () => { const n = ++seq, c = document.createElement('canvas'); await drawCard(c, st, info(), photo); if (n === seq) { cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); } };
   const later = () => { clearTimeout(t); t = setTimeout(draw, 120); if (!d.edit) ls.set('draft', { ...d }); };
@@ -429,7 +510,7 @@ function studio() {
   const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => { if (!pick.files[0]) return; try { newPhoto = await shrink(await loadImg(pick.files[0]), 1920, .88); photo = await loadImg(newPhoto); st.scene = 'photo'; if (!st.dim) { st.dim = .3; dim.value = .3; } press(); later(); } catch (e) { toast(e.message); } } });
   const up = h('button', { type: 'button', onclick: () => photo && st.scene !== 'photo' ? (st.scene = 'photo', press(), later()) : pick.click() }, h('span', { class: 'up' }, '+'), '내 사진'); up._id = 'photo'; scenes.append(up); press();
   const range = (k, label, min, max, step) => { const i = h('input', { type: 'range', id: 'f-' + k, min, max, step, value: st[k], oninput: () => { st[k] = +i.value; later(); } }); return [i, h('label', {}, label, i)]; };
-  const [dim, dimL] = range('dim', '글자 뒤 가리기', 0, .75, .05), [, sizeL] = range('size', '글자 크기', .6, 1.6, .05);
+  const [dim, dimL] = range('dim', '글자 뒤 가리기', 0, .75, .05), [, sizeL] = range('size', '글자 크기', .6, 2.4, .05);
   const S = (k, l, o) => seg(l, o, () => st[k], v => { st[k] = v; later(); });
   const ready = d.needPhoto ? getFile({ id: d.edit }, 'photo').then(async r => { photo = await loadImg(r.blob); }).catch(e => { toast('배경 사진을 불러오지 못했어요. ' + e.message, 6000); if (st.scene === 'photo') { st.scene = 'woods'; press(); } }) : Promise.resolve();
   ready.then(draw);
@@ -437,28 +518,32 @@ function studio() {
     if (!d.text.trim()) { toast('구절을 먼저 넣어 주세요'); return ta.focus(); }
     await busy(e.currentTarget, '꽂는 중…', async () => {
       await ready; const item = { id: d.edit || d.id, kind, text: d.text.trim(), page: d.page, url: d.url || '' }, blobs = {}, p = { item, book: { title: d.book.trim() || INBOX, author: d.author, publisher: d.publisher } };
-      if (kind === 'card') { const c = document.createElement('canvas'); await drawCard(c, st, info(), photo); item.style = { ...st }; item.mime = 'image/jpeg'; item.name = ''; blobs.data = await new Promise(r => c.toBlob(r, 'image/jpeg', .93)); blobs.thumb = await shrink(c, 520, .82); if (st.scene === 'photo' && newPhoto) blobs.photo = newPhoto; }
+      if (kind === 'card') { const c = document.createElement('canvas'); await drawCard(c, st, info(), photo); item.style = { ...st }; item.mime = 'image/jpeg'; item.name = ''; blobs.data = jpeg(c, .93); blobs.thumb = await shrink(c, 520, .82); if (st.scene === 'photo' && newPhoto) blobs.photo = newPhoto; }
       else { item.mime = 'text/plain'; blobs.data = new Blob([item.text]); }
       const r = await commit(d.edit ? 'update' : 'add', p, blobs); ls.set('style', { ...st }); if (!d.edit) ls.set('draft', null); draft = null; toast(`『${r.book.title}』에 꽂았어요`); go({ v: 'book', id: r.book.id }, true);
     });
   };
   return [h('div', { class: 'pad' }, h('div', { class: 'top' }, h('button', { class: 'b q', onclick: () => { const e = d.edit; if (!e) ls.set('draft', null); draft = null; go(e ? { v: 'item', id: e } : { v: 'home' }, true); } }, '그만두기')),
-    h('div', { class: 'studio' }, h('div', { class: 'pv' }, cv), h('div', { class: 'side' }, h('div', {}, h('label', { for: 'f-text' }, '구절'), ta), d.edit ? null : h('div', { class: 'row' }, paste), title, bookList(), h('div', { class: 'two' }, author, pub), h('div', { class: 'two' }, f('page', '쪽수'), h('span')),
+    h('div', { class: 'studio' }, h('div', { class: 'pv' }, cv), h('div', { class: 'side' }, h('div', {}, h('label', { for: 'f-text' }, '구절'), ta), d.edit ? null : h('div', { class: 'row' }, paste, h('button', { class: 'b q', type: 'button', onclick: () => chooseFiles((db.books.find(x => x.title === d.book) || {}).id, 'image/*') }, '이미지 파일 그대로 담기')), title, bookList(), h('div', { class: 'two' }, author, pub), h('div', { class: 'two' }, f('page', '쪽수'), h('span')),
       h('div', {}, h('label', {}, '배경 (한 번 더 누르면 다른 풍경)'), scenes, pick), h('label', {}, '글꼴', h('select', { id: 'f-font', onchange: e => { st.font = e.target.value; later(); } }, FONTS.map(x => h('option', { value: x.id, selected: x.id === st.font }, x.name)))),
       S('ratio', '크기', Object.keys(RATIOS).map(r => [r, r])), S('align', '정렬', [['left', '왼쪽'], ['center', '가운데']]), S('pos', '글 위치', [['top', '위'], ['middle', '가운데'], ['bottom', '아래']]), S('ink', '글자색', [['auto', '자동'], ['light', '밝게'], ['dark', '어둡게']]), sizeL, dimL))),
-  h('div', { class: 'save' }, h('div', { class: 'row pad' }, d.edit && d.kind === 'card' ? null : h('button', { class: 'b q', onclick: save('text') }, '글만 담기'), h('button', { class: 'b', onclick: save('card') }, '카드로 담기')))];
+  h('div', { class: 'save' }, h('div', { class: 'row pad' }, d.edit && d.kind === 'card' ? null : h('button', { class: 'b q', onclick: save('text') }, '글만 담기'), h('button', { class: 'b', onclick: save('card') }, '이미지로 담기')))];
 }
 
 // ── 대화상자
 function modal(build) { return new Promise(ok => { const dlg = h('dialog', {}); let res = null; const done = v => { res = v; dlg.close(); }; dlg.append(build(done)); dlg.onclose = () => { dlg.remove(); ok(res); }; document.body.append(dlg); dlg.showModal(); }); }
 const ask = (t, m, yes) => modal(done => h('form', { onsubmit: e => { e.preventDefault(); done(true); } }, h('h2', {}, t), h('p', { class: 'note' }, m), h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'b q', onclick: () => done(false) }, '취소'), h('button', { class: 'b' }, yes))));
 const pickBook = t => modal(done => { const i = h('input', { id: 'pick', list: 'books', placeholder: '비워 두면 "' + INBOX + '"', autocomplete: 'off', value: ls.get('lastBook') || '' }); return h('form', { onsubmit: e => { e.preventDefault(); const v = i.value.trim(); ls.set('lastBook', v || null); done({ title: v || INBOX }); } }, h('h2', {}, t), h('label', {}, '책 제목 (없으면 새로 만들어요)', i), bookList(), h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'b q', onclick: () => done(null) }, '취소'), h('button', { class: 'b' }, '꽂기'))); });
+async function deleteBook(b, btn) {
+  const n = db.items.filter(i => i.book === b.id).length;
+  if (await ask(`『${b.title}』을(를) 삭제할까요?`, n ? `안에 꽂힌 기록 ${n}개도 함께 구글 드라이브 휴지통으로 가요.` : '빈 책이에요.', '삭제')) busy(btn, '삭제 중…', async () => { await commit('removeBook', { id: b.id }); go({ v: 'home' }, true); });
+}
 function editBook(b) {
   let c = b ? b.color || 0 : db.books.length % COLORS.length;
   return modal(done => { const T = h('input', { id: 'b-title', required: true, value: b ? b.title : '' }), A = h('input', { id: 'b-author', value: b ? b.author || '' : '' }), P = h('input', { id: 'b-pub', value: b ? b.publisher || '' : '' }), go1 = h('button', { class: 'b' }, b ? '저장' : '꽂기');
     const cols = h('div', { class: 'cols' }, COLORS.map((x, i) => h('button', { type: 'button', style: `--c:${x[0]}`, 'aria-label': `책등 색 ${i + 1}`, 'aria-pressed': String(i === c), onclick: e => { c = i; [...cols.children].forEach((n, j) => n.setAttribute('aria-pressed', String(j === i))); } })));
-    return h('form', { onsubmit: e => { e.preventDefault(); if (!T.value.trim()) return; busy(go1, '저장 중…', async () => { await commit('book', { book: { id: b && b.id, title: T.value.trim(), author: A.value, publisher: P.value, color: c } }); done(1); render(); }); } }, h('h2', {}, b ? '책 정보' : '새 책 꽂기'), h('label', {}, '제목', T), h('label', {}, '작가', A), h('label', {}, '출판사', P), h('div', {}, h('label', { style: 'margin-bottom:6px' }, '책등 색'), cols),
-      h('div', { class: 'row' }, b ? h('button', { type: 'button', class: 'b q bad', onclick: async e => { const btn = e.currentTarget, n = db.items.filter(i => i.book === b.id).length; if (await ask(`『${b.title}』을(를) 뺄까요?`, n ? `안에 꽂힌 기록 ${n}개도 함께 구글 드라이브 휴지통으로 가요.` : '빈 책이에요.', '빼기')) busy(btn, '빼는 중…', async () => { await commit('removeBook', { id: b.id }); done(1); go({ v: 'home' }, true); }); } }, '책 빼기') : null, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'b q', onclick: () => done(0) }, '취소'), go1)); });
+    return h('form', { onsubmit: e => { e.preventDefault(); if (!T.value.trim()) return; busy(go1, '저장 중…', async () => { await commit('book', { book: { id: b && b.id, title: T.value.trim(), author: A.value, publisher: P.value, color: c } }); done(1); render(); }); } }, h('h2', {}, b ? '책 수정' : '새 책 꽂기'), h('label', {}, '제목', T), h('label', {}, '작가', A), h('label', {}, '출판사', P), h('div', {}, h('label', { style: 'margin-bottom:6px' }, '책등 색'), cols),
+      h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'b q', onclick: () => done(0) }, '취소'), go1)); });
 }
 
 // ── 연결
@@ -491,7 +576,7 @@ function shareSetup(url) {
 function settings() {
   const base = GAS ? gasUrl : cfg.url, page = WEB ? location.origin + location.pathname : PHONE || base;
   return h('div', { class: 'pad', style: 'max-width:720px' }, h('div', { class: 'top' }, back()), h('div', { class: 'side', style: 'gap:26px;padding-bottom:60px' }, h('h2', {}, '설정'),
-    h('div', {}, h('b', {}, '구글 드라이브'), h('p', { class: 'note' }, '책마다 폴더가 하나씩 있고, 그 안에 이미지·HTML·TXT 파일이 그대로 들어 있어요. 드라이브에서 직접 옮기거나 지우면 서재 목록과 어긋나니 정리는 여기서 해 주세요.'), db.folder ? h('p', { style: 'margin-top:8px' }, h('a', { href: 'https://drive.google.com/drive/folders/' + db.folder, target: '_blank', rel: 'noreferrer', style: 'color:inherit' }, '드라이브 폴더 열기')) : null),
+    h('div', {}, h('b', {}, '구글 드라이브'), h('p', { class: 'note' }, '책마다 폴더가 하나씩 있고, 그 안에 이미지 · HTML · 글 폴더로 나뉘어 파일이 그대로 들어 있어요. 드라이브에서 직접 옮기거나 지우면 서재 목록과 어긋나니 정리는 여기서 해 주세요.'), db.folder ? h('p', { style: 'margin-top:8px' }, h('a', { href: 'https://drive.google.com/drive/folders/' + db.folder, target: '_blank', rel: 'noreferrer', style: 'color:inherit' }, '드라이브 폴더 열기')) : null),
     h('div', {}, h('b', {}, '다른 기기에서 열기'), h('p', { class: 'note' }, '이 주소를 폰으로 보내 열면 비밀번호 없이 바로 연결돼요. 비밀번호가 들어 있는 주소라서 나에게만 보내세요.'), base ? h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', onclick: () => copy(page + '#c=' + pack({ url: base, pw: cfg.pw })) }, '연결 주소 복사')) : null),
     h('div', {}, h('b', {}, '갤럭시 공유 메뉴'), h('p', { class: 'note' }, (WEB ? '홈 화면에 설치하면 공유 목록에 서재가 바로 나와요. 서재를 열지 않고 담고 싶을 때만 아래 방법을 쓰세요. ' : '') + 'HTTP Shortcuts 앱의 가져오기에서 이 파일을 고르면 설정이 끝나요. 비밀번호가 들어 있으니 가져온 뒤에는 파일을 지우세요.'), base ? h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', id: 'hs', onclick: () => download({ blob: new Blob([shareSetup(base)], { type: 'application/json' }), name: 'seojae-share.json' }) }, '공유 설정 파일 받기')) : null),
     h('div', {}, h('b', {}, '이 기기'), h('p', { class: 'note' }, (db.pending ? `아직 드라이브로 보내지 않은 것이 ${db.pending}개 있어요. 브라우저 데이터를 지우면 사라지니 먼저 보내 주세요.` : '모두 드라이브에 저장되어 있어요.') + (lastErr ? ' ' + lastErr : '')), h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', onclick: e => busy(e.currentTarget, '맞추는 중…', async () => { if (await kick(true, true)) { await Store.dropCache(); toast('드라이브와 맞췄어요'); if (state.v === 'settings') render(); } }) }, '지금 동기화'), h('button', { class: 'b q bad', onclick: async () => { if (await ask('연결을 끊을까요?', db.pending ? `아직 드라이브로 보내지 않은 것이 ${db.pending}개 있어요. 끊으면 그것은 사라져요.` : '이 기기에서만 로그아웃돼요. 드라이브에 저장한 것은 그대로 있어요.', '끊기')) { cfg.pw = ''; ls.set('draft', null); await saveCfg(); await Store.reset(); Store.emit('cfg'); await refresh(); render(); } } }, '연결 끊기')))));
