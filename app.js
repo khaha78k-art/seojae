@@ -509,11 +509,12 @@ function itemView() {
 let draft = null, bookMenu = null;   // bookMenu: 담기 화면의 책 목록 다시 채우기 (열어 둔 사이 새 목록을 받았을 때)
 function compose(o) {
   o = o || {}; const last = ls.get('style') || {}; if (!last.v) delete last.size;   // 예전 기준으로 맞춰 둔 크기는 버리고 새 기본값에서 시작
-  if (o.edit) { const it = db.items.find(i => i.id === o.edit), b = bookOf(it.book) || {}; draft = { edit: it.id, kind: it.kind, text: o.full || it.text, bookId: b.id, book: b.title, author: b.author, publisher: b.publisher, page: it.page || '', url: it.url, style: { ...STYLE0, ...last, ...(it.style && oldSize(it.style, o.full || it.text)), v: 2 }, needPhoto: !!it.photo }; if (draft.style.scene === 'photo' && !it.photo) draft.style.scene = 'woods'; }
+  if (o.edit) { const it = db.items.find(i => i.id === o.edit), b = bookOf(it.book) || {}; draft = { edit: it.id, kind: it.kind, text: o.full || it.text, bookId: b.id, book: b.title, author: b.author, publisher: b.publisher, page: it.page || '', url: it.url, style: { ...STYLE0, ...last, ...(it.style && oldSize(it.style, o.full || it.text)), v: 2 }, needPhoto: !!it.photo }; if (draft.style.scene === 'photo' && !it.photo && (it.style || !draft.style.photoId)) draft.style.scene = 'woods'; }
   else { const b = o.bookId && bookOf(o.bookId), saved = !o.text && !b && ls.get('draft');
     if (saved && saved.style && !saved.style.v) Object.assign(saved.style, { v: 2, size: 1 });
-    draft = saved || { text: o.text || '', bookId: b ? b.id : '', book: b ? b.title : o.title || '', author: b ? b.author : o.author || '', publisher: b ? b.publisher : '', page: '', url: o.url || '', style: { ...STYLE0, ...last, v: 2, scene: last.scene && last.scene !== 'photo' ? last.scene : 'woods', seed: Math.random() * 999 + 1 | 0 } };
-    if (draft.style.scene === 'photo') draft.style.scene = 'woods'; }
+    draft = saved || { text: o.text || '', bookId: b ? b.id : '', book: b ? b.title : o.title || '', author: b ? b.author : o.author || '', publisher: b ? b.publisher : '', page: '', url: o.url || '', style: { ...STYLE0, seed: Math.random() * 999 + 1 | 0, ...last, v: 2 } };   // 마지막으로 쓰던 모양 그대로 연다
+    if (draft.style.scene === 'photo' && !draft.style.photoId) draft.style.scene = 'woods';
+    ls.set('style', { ...draft.style }); }
   if (draft.book === INBOX) draft.book = draft.bookId = '';
   if (draft.style.scene !== 'photo') draft.style.scene = sceneOf(draft.style.scene).id;
   draft.id = draft.id || uid(); go({ v: 'studio' });
@@ -529,12 +530,12 @@ async function refont(item, late, again) {
   toast('글꼴을 받지 못해 기본 글꼴로 저장했어요. [이미지 고치기]로 다시 저장하면 바뀌어요.', 8000);
 }
 function studio() {
-  if (!draft) return home(); const d = draft, st = d.style; let photo = null, newPhoto = null, t, seq = 0;
+  if (!draft) return home(); const d = draft, st = d.style; let photo = null, photoBlob = null, own = '', turn = 0, t, seq = 0;   // photo: 지금 고른 내 사진, own: 고치는 기록에 이미 들어 있는 사진
   const cv = h('canvas', { role: 'img', 'aria-label': '이미지 미리보기' });
   const info = () => ({ text: d.text || '여기에 구절이 놓여요', title: d.book, author: d.author, publisher: d.publisher, page: d.page });
   let made = null; const keyOf = () => JSON.stringify([st, info()]);   // 미리보기로 다 그려 둔 이미지. 저장할 때 다시 그리지 않고 그대로 쓴다
   const draw = async () => { const n = ++seq, c = document.createElement('canvas'), key = keyOf(), ph = photo; const r = await drawCard(c, { ...st }, info(), ph, 300); if (n !== seq) return; made = r.ok ? { key, ph, c } : null; cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); if (!r.ok) r.late.then(x => { if (x && n === seq) draw(); }); };
-  const later = () => { clearTimeout(t); t = setTimeout(draw, 120); if (!d.edit) ls.set('draft', { ...d }); };
+  const later = () => { clearTimeout(t); t = setTimeout(draw, 120); if (!d.edit) { ls.set('draft', { ...d }); ls.set('style', { ...st }); } };
   const f = (k, label, x) => h('label', {}, label, h('input', { id: 'f-' + k, value: d[k] || '', autocomplete: 'off', oninput: e => { d[k] = e.target.value; later(); }, ...x }));
   const ta = h('textarea', { id: 'f-text', rows: 7, value: d.text, placeholder: '마음에 든 구절을 붙여넣으세요', oninput: () => { d.text = ta.value; later(); } });
   const author = f('author', '작가'), pub = f('publisher', '출판사'), title = f('book', '책 제목', { placeholder: '비워 두면 나중에 꽂을 수 있어요', onchange: () => { const b = picked(true); if (b) setBook(b); } }), who = h('div', { class: 'two' }, author, pub);
@@ -556,15 +557,35 @@ function studio() {
   const take = s => { const r = parseShared(s); d.text = ta.value = r.text; if (r.title && !d.edit) { setBook(r); const b = picked(true); if (b) setBook(b); } if (r.url) d.url = r.url; later(); };
   ta.addEventListener('paste', e => { const s = e.clipboardData.getData('text/plain'); if (!ta.value.trim() && s) { e.preventDefault(); take(s); } });
   const paste = h('button', { class: 'b q', type: 'button', onclick: async () => { try { const s = await navigator.clipboard.readText(); if (s) take(s); } catch (e) { ta.focus(); toast('글 칸을 길게 눌러 붙여넣어 주세요'); } } }, '복사한 글 붙여넣기');
-  const scenes = h('div', { class: 'scenes' }), press = () => [...scenes.children].forEach(c => c.setAttribute('aria-pressed', String(c._id === st.scene)));
+  const scenes = h('div', { class: 'scenes' }), press = () => { const on = st.scene === 'photo' ? 'photo:' + st.photoId : st.scene; [...scenes.children].forEach(c => c.setAttribute('aria-pressed', String(c._id === on))); drop.hidden = st.scene !== 'photo' || !kept.has(st.photoId); };
+  // 내 사진: 한 번 넣으면 이 기기에 남아 배경 목록에 계속 보인다
+  const kept = new Set(), tileOf = id => [...scenes.children].find(c => c._id === 'photo:' + id);
+  const addTile = async (id, thumb, blob) => { if (tileOf(id)) return; const c = h('canvas', { width: 128, height: 160 }), b = h('button', { type: 'button', onclick: () => usePhoto(id, blob) }, c, '내 사진'); b._id = 'photo:' + id; up.before(b); try { const i = await loadImg(thumb), k = Math.max(128 / i.width, 160 / i.height); c.getContext('2d').drawImage(i, (128 - i.width * k) / 2, (160 - i.height * k) / 2, i.width * k, i.height * k); } catch (e) {} };
+  const keep = async (id, blob, thumb) => { try { await Store.keepPhoto(id, blob, thumb); kept.add(id); } catch (e) { toast('사진을 목록에 남겨 두지 못했어요. ' + e.message, 6000); } };
+  const usePhoto = (id, blob) => ready = (async n => { try { const b = blob || await Store.photo(id); if (!b) throw new Error('이 기기에서 사진을 찾지 못했어요.'); const i = await loadImg(b); if (n !== turn) return; photo = i; photoBlob = b; st.scene = 'photo'; st.photoId = id; press(); later(); } catch (e) { toast(e.message); } })(++turn);
+  const drop = h('button', { class: 'b q', type: 'button', hidden: true, style: 'margin-top:8px', onclick: async () => {
+    const id = st.photoId; if (!await ask('이 사진을 목록에서 뺄까요?', '이 사진으로 이미 만든 이미지는 그대로 있어요.', '빼기')) return;
+    try { await Store.dropPhoto(id); } catch (e) { return toast(e.message, 6000); }
+    kept.delete(id); if (id !== own) { const b = tileOf(id); if (b) b.remove(); if (st.photoId === id && st.scene === 'photo') { turn++; st.scene = SCENES[0].id; delete st.photoId; } } press(); later();
+  } }, '고른 사진 목록에서 빼기');
   const minis = [];
-  SCENES.forEach(s => { const c = h('canvas', { width: 128, height: 160 }); const b = h('button', { type: 'button', onclick: () => { if (st.scene === s.id) st.seed = Math.random() * 999 + 1 | 0; st.scene = s.id; press(); mini(); later(); } }, c, s.name); b._id = s.id; const mini = () => drawScene(c.getContext('2d'), 128, 160, s.id, st.seed); minis.push(mini); scenes.append(b); });
-  const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => { if (!pick.files[0]) return; try { newPhoto = await shrink(await loadImg(pick.files[0]), 1920, .88); photo = await loadImg(newPhoto); st.scene = 'photo'; if (!st.dim) { st.dim = .3; dim.value = .3; } press(); later(); } catch (e) { toast(e.message); } } });
-  const up = h('button', { type: 'button', onclick: () => photo && st.scene !== 'photo' ? (st.scene = 'photo', press(), later()) : pick.click() }, h('span', { class: 'up' }, '+'), '내 사진'); up._id = 'photo'; scenes.append(up); press();
+  SCENES.forEach(s => { const c = h('canvas', { width: 128, height: 160 }); const b = h('button', { type: 'button', onclick: () => { turn++; if (st.scene === s.id) st.seed = Math.random() * 999 + 1 | 0; st.scene = s.id; press(); mini(); later(); } }, c, s.name); b._id = s.id; const mini = () => drawScene(c.getContext('2d'), 128, 160, s.id, st.seed); minis.push(mini); scenes.append(b); });
+  const pick = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const file = pick.files[0]; if (!file) return; pick.value = ''; const n = ++turn; ready = (async () => { try { const i = await loadImg(file), b = await shrink(i, 1920, .88), th = await shrink(i, 320, .8), id = await Store.photoId(b); await keep(id, b, th); addTile(id, th, b); if (n !== turn) return; if (!st.dim) { st.dim = .3; dim.value = .3; } await usePhoto(id, b); } catch (e) { toast(e.message); } })(); } });
+  const up = h('button', { type: 'button', onclick: () => pick.click() }, h('span', { class: 'up' }, '+'), '사진 추가'); up._id = '+'; scenes.append(up); press();
   const range = (k, label, min, max, step) => { const i = h('input', { type: 'range', id: 'f-' + k, min, max, step, value: st[k], oninput: () => { st[k] = +i.value; later(); } }); return [i, h('label', {}, label, i)]; };
   const [dim, dimL] = range('dim', '글자 뒤 가리기', 0, .75, .05), [, sizeL] = range('size', '글자 크기', .6, 2.4, .05);
   const S = (k, l, o) => seg(l, o, () => st[k], v => { st[k] = v; later(); });
-  const ready = d.needPhoto ? getFile({ id: d.edit }, 'photo').then(async r => { photo = await loadImg(r.blob); }).catch(e => { toast('배경 사진을 불러오지 못했어요. ' + e.message, 6000); if (st.scene === 'photo') { st.scene = 'woods'; press(); } }) : Promise.resolve();
+  const noPhoto = e => { toast('배경 사진을 불러오지 못했어요. ' + e.message, 6000); if (st.scene === 'photo') { st.scene = SCENES[0].id; delete st.photoId; press(); } };
+  let ready = (async n => {
+    try { (await Store.photos()).forEach(x => { kept.add(x.id); addTile(x.id, x.thumb); }); } catch (e) {}
+    try {
+      let b = null, id = st.photoId;
+      if (d.needPhoto) { b = (await getFile({ id: d.edit }, 'photo')).blob; id = own = await Store.photoId(b); }
+      else if (st.scene === 'photo') { b = await Store.photo(id); if (!b) throw new Error('이 기기에서 사진을 찾지 못했어요.'); }
+      if (b) { const i = await loadImg(b); if (own) addTile(id, await shrink(i, 320, .8), b); if (n === turn) { photo = i; photoBlob = b; st.photoId = id; } }
+    } catch (e) { if (n === turn) noPhoto(e); }
+    press();
+  })(turn);
   // 화면을 먼저 띄우고, 큰 미리보기 다음에 배경 견본을 한 장씩 그린다
   const next = () => { const m = minis.shift(); if (m && cv.isConnected) { m(); setTimeout(next, 16); } };
   ready.then(() => setTimeout(() => draw().finally(() => photosReady.then(() => setTimeout(next, 16))), 30));
@@ -573,16 +594,16 @@ function studio() {
     await busy(e.currentTarget, '꽂는 중…', async () => {
       await ready; const item = { id: d.edit || d.id, kind, text: d.text.trim(), page: d.page, url: d.url || '' }, blobs = {}; let late = null, again = null; const p = { item, book: { id: (picked() || {}).id, title: d.book.trim() || INBOX, author: d.author, publisher: d.publisher } };
       if (kind === 'card') {
-        clearTimeout(t); const look = { ...st }, q = info(), ph = photo; let c = made && made.ph === ph && made.key === keyOf() ? made.c : null;
+        clearTimeout(t); const { photoId, ...look } = st, q = info(), ph = photo; let c = made && made.ph === ph && made.key === keyOf() ? made.c : null;
         if (!c) { c = document.createElement('canvas'); const r = await drawCard(c, look, q, ph, 150); if (!r.ok) { late = r.late; again = async () => { const c = document.createElement('canvas'); return (await drawCard(c, look, q, ph, 5000)).ok ? { data: jpeg(c, .93), thumb: await shrink(c, 520, .82) } : null; }; } }
-        item.style = look; item.mime = 'image/jpeg'; item.name = ''; blobs.data = jpeg(c, .93); blobs.thumb = await shrink(c, 520, .82); if (st.scene === 'photo' && newPhoto) blobs.photo = newPhoto; }
+        item.style = look; item.mime = 'image/jpeg'; item.name = ''; blobs.data = jpeg(c, .93); blobs.thumb = await shrink(c, 520, .82); if (look.scene === 'photo' && photoBlob) { if (photoId !== own) blobs.photo = photoBlob; if (!kept.has(photoId)) await keep(photoId, photoBlob, await shrink(ph, 320, .8)); } }
       else { item.mime = 'text/plain'; blobs.data = new Blob([item.text]); }
       const r = await commit(d.edit ? 'update' : 'add', p, blobs); ls.set('style', { ...st }); if (!d.edit) ls.set('draft', null); draft = null; toast(`『${r.book.title}』에 꽂았어요`); go({ v: 'book', id: r.book.id }, true); if (late) refont(item, late, again);
     });
   };
   return [h('div', { class: 'pad' }, h('div', { class: 'top' }, h('button', { class: 'b q', onclick: () => { const e = d.edit; if (!e) ls.set('draft', null); draft = null; go(e ? { v: 'item', id: e } : { v: 'home' }, true); } }, '그만두기')),
     h('div', { class: 'studio' }, h('div', { class: 'pv' }, cv), h('div', { class: 'side' }, h('div', {}, h('label', { for: 'f-text' }, '구절'), ta), d.edit ? null : h('div', { class: 'row' }, paste, h('button', { class: 'b q', type: 'button', onclick: () => chooseFiles((picked(d.direct) || {}).id, 'image/*') }, '이미지 파일 그대로 담기')), h('label', {}, '책', sel), title, who, h('div', { class: 'two' }, f('page', '쪽수'), h('span')),
-      h('div', {}, h('label', {}, '배경 (한 번 더 누르면 다른 풍경)'), scenes, pick), h('label', {}, '글꼴', h('select', { id: 'f-font', onchange: e => { st.font = e.target.value; later(); } }, FONTS.map(x => h('option', { value: x.id, selected: x.id === st.font }, x.name)))),
+      h('div', {}, h('label', {}, '배경 (한 번 더 누르면 다른 풍경)'), scenes, drop, pick), h('label', {}, '글꼴', h('select', { id: 'f-font', onchange: e => { st.font = e.target.value; later(); } }, FONTS.map(x => h('option', { value: x.id, selected: x.id === st.font }, x.name)))),
       S('ratio', '크기', Object.keys(RATIOS).map(r => [r, r])), S('align', '정렬', [['left', '왼쪽'], ['center', '가운데']]), S('pos', '글 위치', [['top', '위'], ['middle', '가운데'], ['bottom', '아래']]), S('ink', '글자색', [['auto', '자동'], ['light', '밝게'], ['dark', '어둡게']]), sizeL, dimL))),
   h('div', { class: 'save' }, h('div', { class: 'row pad' }, d.edit && d.kind === 'card' ? null : h('button', { class: 'b q', onclick: save('text') }, '글만 담기'), h('button', { class: 'b', onclick: save('card') }, '이미지로 담기')))];
 }
@@ -612,7 +633,7 @@ const unpack = s => { try { return JSON.parse(decodeURIComponent(escape(atob(s.r
 async function connect(c) {
   const r = await Store.call('list', {}, c), v = await Store.view();
   if (v.folder && r.folder !== v.folder) {
-    if (!await ask('다른 서재로 바꿀까요?', v.pending ? `지금 서재에 아직 보내지 않은 것이 ${v.pending}개 있어요. 바꾸면 그것은 사라져요.` : '지금 연결된 서재와 다른 서재예요. 드라이브에 있는 것은 그대로 남아요.', '바꾸기')) throw new Error('연결을 바꾸지 않았어요.');
+    if (!await ask('다른 서재로 바꿀까요?', v.pending ? `지금 서재에 아직 보내지 않은 것이 ${v.pending}개 있어요. 바꾸면 그것과 배경에 넣어 둔 내 사진 목록은 사라져요.` : '지금 연결된 서재와 다른 서재예요. 드라이브에 있는 것은 그대로 남고, 이 기기의 배경에 넣어 둔 내 사진 목록은 지워져요.', '바꾸기')) throw new Error('연결을 바꾸지 않았어요.');
     await Store.reset();
   }
   cfg = c; await Store.adopt(r); await saveCfg(); lastPull = Date.now(); try { navigator.storage.persist(); } catch (e) {} Store.emit('cfg');
@@ -637,7 +658,7 @@ function settings() {
     h('div', {}, h('b', {}, '구글 드라이브'), h('p', { class: 'note' }, '책마다 폴더가 하나씩 있고, 그 안에 이미지 · HTML · 글 폴더로 나뉘어 파일이 그대로 들어 있어요. 드라이브에서 직접 옮기거나 지우면 서재 목록과 어긋나니 정리는 여기서 해 주세요.'), db.folder ? h('p', { style: 'margin-top:8px' }, h('a', { href: 'https://drive.google.com/drive/folders/' + db.folder, target: '_blank', rel: 'noreferrer', style: 'color:inherit' }, '드라이브 폴더 열기')) : null),
     h('div', {}, h('b', {}, '다른 기기에서 열기'), h('p', { class: 'note' }, '이 주소를 폰으로 보내 열면 비밀번호 없이 바로 연결돼요. 비밀번호가 들어 있는 주소라서 나에게만 보내세요.'), base ? h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', onclick: () => copy(page + '#c=' + pack({ url: base, pw: cfg.pw })) }, '연결 주소 복사')) : null),
     h('div', {}, h('b', {}, '갤럭시 공유 메뉴'), h('p', { class: 'note' }, (WEB ? '홈 화면에 설치하면 공유 목록에 서재가 바로 나와요. 공유 목록에 서재가 안 보일 때만 아래 방법을 쓰세요. ' : '') + 'HTTP Shortcuts 앱의 가져오기에서 이 파일을 고르면 설정이 끝나요. 글을 공유하면 담기 화면이 열리고, 책을 정해 저장하면 돼요. 예전에 받은 파일로 설정했다면 다시 받아 가져오세요.'), base ? h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', id: 'hs', onclick: () => download({ blob: new Blob([shareSetup(page)], { type: 'application/json' }), name: 'seojae-share.json' }) }, '공유 설정 파일 받기')) : null),
-    h('div', {}, h('b', {}, '이 기기'), h('p', { class: 'note' }, (db.pending ? `아직 드라이브로 보내지 않은 것이 ${db.pending}개 있어요. 브라우저 데이터를 지우면 사라지니 먼저 보내 주세요.` : '모두 드라이브에 저장되어 있어요.') + (lastErr ? ' ' + lastErr : '')), h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', onclick: e => busy(e.currentTarget, '맞추는 중…', async () => { if (await kick(true, true)) { await Store.dropCache(); toast('드라이브와 맞췄어요'); if (state.v === 'settings') render(); } }) }, '지금 동기화'), h('button', { class: 'b q bad', onclick: async () => { if (await ask('연결을 끊을까요?', db.pending ? `아직 드라이브로 보내지 않은 것이 ${db.pending}개 있어요. 끊으면 그것은 사라져요.` : '이 기기에서만 로그아웃돼요. 드라이브에 저장한 것은 그대로 있어요.', '끊기')) { cfg.pw = ''; ls.set('draft', null); await saveCfg(); await Store.reset(); Store.emit('cfg'); await refresh(); render(); } } }, '연결 끊기')))));
+    h('div', {}, h('b', {}, '이 기기'), h('p', { class: 'note' }, (db.pending ? `아직 드라이브로 보내지 않은 것이 ${db.pending}개 있어요. 브라우저 데이터를 지우면 사라지니 먼저 보내 주세요.` : '모두 드라이브에 저장되어 있어요.') + (lastErr ? ' ' + lastErr : '')), h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'b q', onclick: e => busy(e.currentTarget, '맞추는 중…', async () => { if (await kick(true, true)) { await Store.dropCache(); toast('드라이브와 맞췄어요'); if (state.v === 'settings') render(); } }) }, '지금 동기화'), h('button', { class: 'b q bad', onclick: async () => { if (await ask('연결을 끊을까요?', db.pending ? `아직 드라이브로 보내지 않은 것이 ${db.pending}개 있어요. 끊으면 그것과 배경에 넣어 둔 내 사진 목록은 사라져요.` : '이 기기에서만 로그아웃돼요. 드라이브에 저장한 것은 그대로 있고, 이 기기의 배경에 넣어 둔 내 사진 목록은 지워져요.', '끊기')) { cfg.pw = ''; ls.set('draft', null); await saveCfg(); await Store.reset(); Store.emit('cfg'); await refresh(); render(); } } }, '연결 끊기')))));
 }
 
 // ── 밖에서 들어온 것 받기: 확장 프로그램, 폰 공유, 끌어다 놓기, 붙여넣기

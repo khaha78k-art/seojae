@@ -2,6 +2,7 @@
    화면(app.js)과 확장의 뒤쪽 일꾼(bg.js)이 같은 저장소를 함께 쓴다.
      kv.base  마지막으로 받아 온 드라이브 쪽 목록
      q        아직 보내지 않은 일 (순서대로)
+     kv.mine:… 배경으로 넣어 둔 내 사진의 견본 (원본은 b의 같은 열쇠. m에 적지 않아서 저절로 비워지지 않는다)
      b        이미지·글 원본. 열쇠는 드라이브 파일 id, 아직 안 보낸 것은 "local:…"
      m        받아 둔 원본의 크기와 날짜 (너무 커지면 오래된 것부터 비운다)
    화면에 보이는 목록 = base 위에 q를 차례로 얹은 것 */
@@ -146,6 +147,25 @@ var Store = (function () {
     if (out.length) await batch(out);
   }
   S.dropCache = function () { return trim(true); };
+
+  // ── 배경으로 쓰는 내 사진: 지울 때까지 이 기기에 계속 둔다. 열쇠는 내용으로 만들어 같은 사진이 두 번 쌓이지 않는다
+  var MINE = 'mine:';
+  S.photoId = async function (blob) {
+    if (!crypto.subtle) return uid();
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())), function (x) { return x.toString(16).padStart(2, '0'); }).join('').slice(0, 32);
+  };
+  S.photos = async function () {
+    await open(); var r;
+    if (mem) r = Array.from(mem.kv).filter(function (x) { return x[0].indexOf(MINE) === 0; }).map(function (x) { return x[1]; });
+    else r = await tx(['kv'], 'readonly', function (t) { var q = t.objectStore('kv').getAll(IDBKeyRange.bound(MINE, MINE + '\uffff')); return function () { return q.result; }; });
+    return r.sort(function (x, y) { return x.at - y.at; }).map(function (x) { return { id: x.id, thumb: new Blob([x.thumb.buf], { type: x.thumb.type }) }; });
+  };
+  S.photo = function (id) { return S.blob(id && MINE + id); };
+  S.keepPhoto = async function (id, blob, thumb) {
+    if (await get('kv', MINE + id)) return;
+    await batch([{ s: 'b', k: MINE + id, v: await pack(blob) }, { s: 'kv', k: MINE + id, v: { id: id, at: Date.now(), thumb: await pack(thumb) } }]);
+  };
+  S.dropPhoto = function (id) { return batch([{ s: 'b', del: MINE + id }, { s: 'kv', del: MINE + id }]); };
 
   // ── 구글과 이야기하기
   var fault = function (msg, k) { var e = new Error(msg); e[k] = true; return e; };
