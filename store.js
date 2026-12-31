@@ -73,11 +73,13 @@ var Store = (function () {
   var empty = function () { return { books: [], items: [], folder: '', alias: {} }; };
   async function getBase() { return (await get('kv', 'base')) || empty(); }
   function findBook(v, b) {
-    var id = v.alias[b.id] || b.id;
-    return (id && v.books.find(function (x) { return x.id === id; })) || (b.title && v.books.find(function (x) { return norm(x.title) === norm(b.title); })) || null;
+    var id = v.alias[b.id] || b.id, hit = id && v.books.find(function (x) { return x.id === id; }), same;
+    if (hit || !b.title) return hit || null;
+    same = v.books.filter(function (x) { return norm(x.title) === norm(b.title); });   // 같은 제목이 여럿이면 작가까지 같은 책 먼저
+    return same.find(function (x) { return b.author && norm(x.author) === norm(b.author); }) || same[0] || null;
   }
-  function putBook(v, b, at) {       // 서버의 bookFor_와 같은 규칙
-    var i = v.books.indexOf(findBook(v, b)), h;
+  function putBook(v, b, at, dup) {  // 서버의 bookFor_와 같은 규칙. dup: 제목이 같아도 따로 꽂는 책
+    var i = v.books.indexOf(findBook(v, dup ? { id: b.id } : b)), h;
     if (i < 0) { h = { id: b.id, title: b.title, author: b.author || '', publisher: b.publisher || '', color: b.color != null ? b.color : v.books.length % 9, at: at }; v.books.push(h); return h; }
     h = v.books[i] = Object.assign({}, v.books[i]); if (b.id && h.id !== b.id) v.alias[b.id] = h.id;
     if (!h.author && b.author) h.author = b.author; if (!h.publisher && b.publisher) h.publisher = b.publisher; return h;
@@ -93,7 +95,7 @@ var Store = (function () {
     if (op.a === 'remove') v.items = v.items.filter(function (x) { return x.id !== id; });
     else if (op.a === 'removeBook') { id = v.alias[id] || id; v.books = v.books.filter(function (x) { return x.id !== id; }); v.items = v.items.filter(function (x) { return x.book !== id; }); }
     else if (op.a === 'book') {
-      if (op.isNew) { t = putBook(v, op.book, op.ts); t.color = op.book.color; return; }
+      if (op.isNew) { t = putBook(v, op.book, op.ts, op.dup); t.color = op.book.color; if (op.dup) t.title = op.book.title; return; }
       i = v.books.findIndex(function (x) { return x.id === id; }); if (i < 0 || v.books[i].upd > op.ts) return;
       t = v.books[i] = Object.assign({}, v.books[i]); ['title', 'author', 'publisher', 'color'].forEach(function (k) { if (op.book[k] != null) t[k] = op.book[k]; });
     } else {
@@ -122,7 +124,8 @@ var Store = (function () {
       var b = p.book || (a === 'add' ? {} : null);
       if (b && a === 'book' && b.id) op.book = Object.assign({}, b);
       else if (b) {
-        var title = String(b.title || '').trim().slice(0, 120), hit = findBook(v, { id: b.id, title: title || (b.id ? '' : INBOX) });
+        var title = String(b.title || '').trim().slice(0, 120), hit = findBook(v, { id: b.id, title: title || (b.id ? '' : INBOX), author: b.author });
+        if (hit && op.isNew && norm(title) !== norm(INBOX)) { op.dup = true; hit = null; }   // 새 책으로 꽂으면 제목이 같아도 합치지 않는다
         op.book = hit ? { id: hit.id, title: hit.title, author: hit.author || b.author || '', publisher: hit.publisher || b.publisher || '', color: b.color != null ? b.color : hit.color }
           : { id: uid(), title: title || INBOX, author: b.author || '', publisher: b.publisher || '', color: b.color != null ? b.color : v.books.length % 9 };
       }
@@ -187,7 +190,13 @@ var Store = (function () {
     if (op.item) p.item = op.a === 'add' ? Object.assign({ at: op.ts }, op.item) : op.item;
     if (op.book) { p.book = Object.assign({}, op.book, { id: real(op.book.id) }); if (op.isNew) p.isNew = true; }
     for (k in f) p[k] = await b64(f[k]);
-    try { r = await S.call(op.a, p); }
+    try {
+      if (op.dup) {   // 서버는 새 책의 제목이 같으면 합친다. 겹치지 않는 임시 제목으로 만든 뒤 제 제목으로 바꾼다 (중간에 끊겨도 id가 같아 다시 보내면 이어진다)
+        await S.call('book', Object.assign({}, p, { book: Object.assign({}, p.book, { title: p.book.title.slice(0, 80) + ' ' + p.book.id }) }));
+        delete p.isNew;
+      }
+      r = await S.call(op.a, p);
+    }
     catch (e) {
       if (!e.gone) throw e;
       if (op.a === 'update' && f.data) { op.a = 'add'; await batch([{ s: 'q', v: op }]); return push(op, base); }   // 다른 기기에서 지운 기록을 여기서 고쳤다: 고친 내용을 살린다

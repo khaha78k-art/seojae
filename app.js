@@ -510,7 +510,9 @@ let draft = null, bookMenu = null;   // bookMenu: 담기 화면의 책 목록 �
 function compose(o) {
   o = o || {}; const last = ls.get('style') || {}; if (!last.v) delete last.size;   // 예전 기준으로 맞춰 둔 크기는 버리고 새 기본값에서 시작
   if (o.edit) { const it = db.items.find(i => i.id === o.edit), b = bookOf(it.book) || {}; draft = { edit: it.id, kind: it.kind, text: o.full || it.text, bookId: b.id, book: b.title, author: b.author, publisher: b.publisher, page: it.page || '', url: it.url, style: { ...STYLE0, ...last, ...(it.style && oldSize(it.style, o.full || it.text)), v: 2 }, needPhoto: !!it.photo }; if (draft.style.scene === 'photo' && !it.photo && (it.style || !draft.style.photoId)) draft.style.scene = 'woods'; }
-  else { const b = o.bookId && bookOf(o.bookId), saved = !o.text && !b && ls.get('draft');
+  else { let b = o.bookId && bookOf(o.bookId), saved = !o.text && !b && ls.get('draft');
+    if (saved && !(saved.text || '').trim() && !saved.book && !saved.direct) saved = null;   // 구절도 책도 없는 초안은 이어 쓸 것이 없다
+    if (!saved && !b && !o.title) b = shelfBooks()[0];   // 책을 따로 정하지 않았으면 마지막으로 꽂은 책
     if (saved && saved.style && !saved.style.v) Object.assign(saved.style, { v: 2, size: 1 });
     draft = saved || { text: o.text || '', bookId: b ? b.id : '', book: b ? b.title : o.title || '', author: b ? b.author : o.author || '', publisher: b ? b.publisher : '', page: '', url: o.url || '', style: { ...STYLE0, seed: Math.random() * 999 + 1 | 0, ...last, v: 2 } };   // 마지막으로 쓰던 모양 그대로 연다
     if (draft.style.scene === 'photo' && !draft.style.photoId) draft.style.scene = 'woods';
@@ -522,7 +524,10 @@ function compose(o) {
 function seg(label, opts, get, set) { const s = h('div', { class: 'seg', role: 'group', 'aria-label': label }); opts.forEach(([v, t]) => s.append(h('button', { type: 'button', 'aria-pressed': String(get() === v), onclick: e => { set(v); [...s.children].forEach(c => c.setAttribute('aria-pressed', String(c === e.currentTarget))); } }, t))); return h('div', {}, h('label', {}, label), s); }
 // 고를 수 있는 책. 최근에 꽂은 책이 위로 온다
 function shelfBooks() { const last = {}; db.items.forEach(i => { last[i.book] = Math.max(last[i.book] || 0, i.at || 0); }); const at = b => last[b.id] || b.at || 0; return db.books.filter(b => b.title !== INBOX).sort((x, y) => at(y) - at(x)); }
-const bookList = () => h('datalist', { id: 'books' }, db.books.filter(b => b.title !== INBOX).map(b => h('option', { value: b.title }, b.author || '')));
+// 제목으로 책 찾기. 같은 제목이 여럿이면 작가까지 같은 책을, 없으면 최근에 꽂은 책을 고른다
+const bookNamed = (title, author) => { const k = Store.norm(title), a = Store.norm(author), hits = k ? shelfBooks().filter(b => Store.norm(b.title) === k) : []; return hits.find(b => a && Store.norm(b.author) === a) || hits[0] || null; };
+// 책 고르는 목록의 선택지. 제목과 작가가 모두 같은 책은 기록 수를 붙여 구별한다
+function bookOptions() { const name = b => [b.title, b.author].filter(Boolean).join(' · '), all = shelfBooks(), n = {}; all.forEach(b => { n[name(b)] = (n[name(b)] || 0) + 1; }); return all.map(b => h('option', { value: b.id }, name(b) + (n[name(b)] > 1 ? ` (기록 ${db.items.filter(i => i.book === b.id).length}개)` : ''))); }
 // 글꼴이 늦으면 기본 글꼴로 먼저 저장해 두고, 글꼴이 도착했을 때 뒤에서 바꿔 넣는다. 그사이 고친 기록은 건드리지 않는다
 async function refont(item, late, again) {
   const id = item.id, mark = () => { const i = itemOf(id); return i && JSON.stringify([i.text, i.style, i.upd]); }, was = mark();
@@ -540,7 +545,7 @@ function studio() {
   const ta = h('textarea', { id: 'f-text', rows: 7, value: d.text, placeholder: '마음에 든 구절을 붙여넣으세요', oninput: () => { d.text = ta.value; later(); } });
   const author = f('author', '작가'), pub = f('publisher', '출판사'), title = f('book', '책 제목', { placeholder: '비워 두면 나중에 꽂을 수 있어요', onchange: () => { const b = picked(true); if (b) setBook(b); } }), who = h('div', { class: 'two' }, author, pub);
   // 책 고르기: 고른 책은 bookId로 잇고, 직접 입력(direct)일 때만 제목 칸을 연다
-  const picked = typed => { if (d.direct && !typed) return null; const k = Store.norm(d.book); return (!typed && d.bookId && bookOf(d.bookId)) || (k && shelfBooks().find(b => Store.norm(b.title) === k)) || null; };
+  const picked = typed => { if (d.direct && !typed) return null; return (!typed && d.bookId && bookOf(d.bookId)) || bookNamed(d.book, d.author); };
   const setBook = (b, direct) => { d.direct = !!direct; d.bookId = b.id || ''; d.book = title.lastChild.value = b.title || ''; d.author = author.lastChild.value = b.author || ''; d.publisher = pub.lastChild.value = b.publisher || ''; fillBooks(); later(); };
   const sel = h('select', { id: 'f-pick', onchange: async () => {
     const v = sel.value; if (v === '+direct') { setBook({}, true); return title.lastChild.focus(); }
@@ -550,7 +555,7 @@ function studio() {
   const fillBooks = bookMenu = () => {
     const b = picked(); if (b) d.bookId = b.id; else if (d.book) d.direct = true;   // 서재에 없는 제목이 들어오면 직접 입력으로 보여 준다
     const o = (v, t) => h('option', { value: v }, t);
-    sel.replaceChildren(o('', '나중에 꽂기'), ...shelfBooks().map(x => o(x.id, [x.title, x.author].filter(Boolean).join(' · '))), o('+new', '+ 새 책 추가하기'), o('+direct', '직접 입력'));
+    sel.replaceChildren(o('', '나중에 꽂기'), ...bookOptions(), o('+new', '+ 새 책 추가하기'), o('+direct', '직접 입력'));
     sel.value = d.direct ? '+direct' : b ? b.id : ''; title.hidden = !d.direct; who.hidden = !d.direct && !b;
   };
   { const b = picked(); if (b && !d.edit && !d.bookId) setBook(b); else fillBooks(); }
@@ -611,7 +616,11 @@ function studio() {
 // ── 대화상자
 function modal(build) { return new Promise(ok => { const dlg = h('dialog', {}); let res = null; const done = v => { res = v; dlg.close(); }; dlg.append(build(done)); dlg.onclose = () => { dlg.remove(); ok(res); }; document.body.append(dlg); dlg.showModal(); }); }
 const ask = (t, m, yes) => modal(done => h('form', { onsubmit: e => { e.preventDefault(); done(true); } }, h('h2', {}, t), h('p', { class: 'note' }, m), h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'b q', onclick: () => done(false) }, '취소'), h('button', { class: 'b' }, yes))));
-const pickBook = t => modal(done => { const i = h('input', { id: 'pick', list: 'books', placeholder: '비워 두면 "' + INBOX + '"', autocomplete: 'off', value: ls.get('lastBook') || '' }); return h('form', { onsubmit: e => { e.preventDefault(); const v = i.value.trim(); ls.set('lastBook', v || null); done({ title: v || INBOX }); } }, h('h2', {}, t), h('label', {}, '책 제목 (없으면 새로 만들어요)', i), bookList(), h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'b q', onclick: () => done(null) }, '취소'), h('button', { class: 'b' }, '꽂기'))); });
+const pickBook = t => modal(done => {
+  const sel = h('select', { id: 'pick', onchange: async () => { if (sel.value !== '+new') return; sel.value = ''; const b = await editBook(); if (b) { fill(); sel.value = b.id; } } });
+  const fill = () => sel.replaceChildren(h('option', { value: '' }, '나중에 꽂기'), ...bookOptions(), h('option', { value: '+new' }, '+ 새 책 추가하기'));
+  fill(); sel.value = (shelfBooks()[0] || {}).id || '';   // 마지막으로 꽂은 책을 미리 골라 둔다
+  return h('form', { onsubmit: e => { e.preventDefault(); done(sel.value ? { id: sel.value } : { title: INBOX }); } }, h('h2', {}, t), h('label', {}, '책', sel), h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'b q', onclick: () => done(null) }, '취소'), h('button', { class: 'b' }, '꽂기'))); });
 async function deleteBook(b, btn) {
   const n = db.items.filter(i => i.book === b.id).length;
   if (await ask(`『${b.title}』을(를) 삭제할까요?`, n ? `안에 꽂힌 기록 ${n}개도 함께 구글 드라이브 휴지통으로 가요.` : '빈 책이에요.', '삭제')) busy(btn, '삭제 중…', async () => { await commit('removeBook', { id: b.id }); go({ v: 'home' }, true); });
