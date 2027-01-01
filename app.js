@@ -268,7 +268,7 @@ const LOCAL = { dirs: 1, sorted: 1, file: 1, thumb: 1, photo: 1, upd: 1 };
 let sig = '', seq = 0, sending = 0, fails = 0, retryT, lastPull = 0, lastErr = '';
 async function refresh() {
   const n = ++seq, v = await Store.view(); if (n !== seq) return; db = v; synced = !!v.at; pill();
-  const s = JSON.stringify([v.books, v.items, synced], (k, x) => LOCAL[k] ? undefined : x); if (s === sig) return; sig = s; if (state.v === 'studio' && bookMenu) bookMenu();
+  const s = JSON.stringify([v.books, v.items, synced], (k, x) => LOCAL[k] ? undefined : x); if (s === sig) return; sig = s; setTimeout(follow); if (state.v === 'studio' && bookMenu) bookMenu();
   if (!cfg.pw || (state.v !== 'home' && state.v !== 'book') || query || document.querySelector('dialog')) return;
   const y = scrollY; render(); scrollTo(0, y);
 }
@@ -510,11 +510,15 @@ let draft = null, bookMenu = null;   // bookMenu: 담기 화면의 책 목록 �
 function compose(o) {
   o = o || {}; const last = ls.get('style') || {}; if (!last.v) delete last.size;   // 예전 기준으로 맞춰 둔 크기는 버리고 새 기본값에서 시작
   if (o.edit) { const it = db.items.find(i => i.id === o.edit), b = bookOf(it.book) || {}; draft = { edit: it.id, kind: it.kind, text: o.full || it.text, bookId: b.id, book: b.title, author: b.author, publisher: b.publisher, page: it.page || '', url: it.url, style: { ...STYLE0, ...last, ...(it.style && oldSize(it.style, o.full || it.text)), v: 2 }, needPhoto: !!it.photo }; if (draft.style.scene === 'photo' && !it.photo && (it.style || !draft.style.photoId)) draft.style.scene = 'woods'; }
+  if (o.edit) {   // 직접 고쳐 넣은 칸은 그 값으로, 나머지는 책의 지금 값으로 연다
+    const { meta } = draft.style, b = bookOf(draft.bookId); delete draft.style.meta; delete draft.style.was; draft.from = b && labelOf(b);
+    if (meta) (meta.own || []).forEach(k => { draft[k === 'title' ? 'book' : k] = meta[k]; });
+  }
   else { let b = o.bookId && bookOf(o.bookId), saved = !o.text && !b && ls.get('draft');
     if (saved && !(saved.text || '').trim() && !saved.book && !saved.direct) saved = null;   // 구절도 책도 없는 초안은 이어 쓸 것이 없다
     if (!saved && !b && !o.title) b = shelfBooks()[0];   // 책을 따로 정하지 않았으면 마지막으로 꽂은 책
     if (saved && saved.style && !saved.style.v) Object.assign(saved.style, { v: 2, size: 1 });
-    draft = saved || { text: o.text || '', bookId: b ? b.id : '', book: b ? b.title : o.title || '', author: b ? b.author : o.author || '', publisher: b ? b.publisher : '', page: '', url: o.url || '', style: { ...STYLE0, seed: Math.random() * 999 + 1 | 0, ...last, v: 2 } };   // 마지막으로 쓰던 모양 그대로 연다
+    draft = saved || { from: b ? labelOf(b) : null, text: o.text || '', bookId: b ? b.id : '', book: b ? b.title : o.title || '', author: b ? b.author : o.author || '', publisher: b ? b.publisher : '', page: '', url: o.url || '', style: { ...STYLE0, seed: Math.random() * 999 + 1 | 0, ...last, v: 2 } };   // 마지막으로 쓰던 모양 그대로 연다
     if (draft.style.scene === 'photo' && !draft.style.photoId) draft.style.scene = 'woods';
     ls.set('style', { ...draft.style }); }
   if (draft.book === INBOX) draft.book = draft.bookId = '';
@@ -546,7 +550,7 @@ function studio() {
   const author = f('author', '작가'), pub = f('publisher', '출판사'), title = f('book', '책 제목', { placeholder: '비워 두면 나중에 꽂을 수 있어요', onchange: () => { const b = picked(true); if (b) setBook(b); } }), who = h('div', { class: 'two' }, author, pub);
   // 책 고르기: 고른 책은 bookId로 잇고, 직접 입력(direct)일 때만 제목 칸을 연다
   const picked = typed => { if (d.direct && !typed) return null; return (!typed && d.bookId && bookOf(d.bookId)) || bookNamed(d.book, d.author); };
-  const setBook = (b, direct) => { d.direct = !!direct; d.bookId = b.id || ''; d.book = title.lastChild.value = b.title || ''; d.author = author.lastChild.value = b.author || ''; d.publisher = pub.lastChild.value = b.publisher || ''; fillBooks(); later(); };
+  const setBook = (b, direct) => { d.direct = !!direct; d.from = b.id ? labelOf(b) : null; d.bookId = b.id || ''; d.book = title.lastChild.value = b.title || ''; d.author = author.lastChild.value = b.author || ''; d.publisher = pub.lastChild.value = b.publisher || ''; fillBooks(); later(); };
   const sel = h('select', { id: 'f-pick', onchange: async () => {
     const v = sel.value; if (v === '+direct') { setBook({}, true); return title.lastChild.focus(); }
     if (v !== '+new') return setBook(bookOf(v) || {});
@@ -601,6 +605,8 @@ function studio() {
       if (kind === 'card') {
         clearTimeout(t); const { photoId, ...look } = st, q = info(), ph = photo; let c = made && made.ph === ph && made.key === keyOf() ? made.c : null;
         if (!c) { c = document.createElement('canvas'); const r = await drawCard(c, look, q, ph, 150); if (!r.ok) { late = r.late; again = async () => { const c = document.createElement('canvas'); return (await drawCard(c, look, q, ph, 5000)).ok ? { data: jpeg(c, .93), thumb: await shrink(c, 520, .82) } : null; }; } }
+        const mine = labelOf(q), home = picked() || bookNamed(d.book, d.author), base = labelOf(home || {});   // 책의 값과 다르게 적은 칸만 '직접 고친 것'으로 남긴다. 책에 비어 있던 작가·출판사는 여기 적은 값으로 채워지므로 자동이다
+        look.meta = { ...mine, own: home ? LABEL.filter(k => mine[k] !== base[k] && !(d.from && mine[k] === d.from[k]) && !(k !== 'title' && !base[k])) : [] };
         item.style = look; item.mime = 'image/jpeg'; item.name = ''; blobs.data = jpeg(c, .93); blobs.thumb = await shrink(c, 520, .82); if (look.scene === 'photo' && photoBlob) { if (photoId !== own) blobs.photo = photoBlob; if (!kept.has(photoId)) await keep(photoId, photoBlob, await shrink(ph, 320, .8)); } }
       else { item.mime = 'text/plain'; blobs.data = new Blob([item.text]); }
       const r = await commit(d.edit ? 'update' : 'add', p, blobs); ls.set('style', { ...st }); if (!d.edit) ls.set('draft', null); draft = null; toast(`『${r.book.title}』에 꽂았어요`); go({ v: 'book', id: r.book.id }, true); if (late) refont(item, late, again);
@@ -612,6 +618,53 @@ function studio() {
       S('ratio', '크기', Object.keys(RATIOS).map(r => [r, r])), S('align', '정렬', [['left', '왼쪽'], ['center', '가운데']]), S('pos', '글 위치', [['top', '위'], ['middle', '가운데'], ['bottom', '아래']]), S('ink', '글자색', [['auto', '자동'], ['light', '밝게'], ['dark', '어둡게']]), sizeL, dimL))),
   h('div', { class: 'save' }, h('div', { class: 'row pad' }, d.edit && d.kind === 'card' ? null : h('button', { class: 'b q', onclick: save('text') }, '글만 담기'), h('button', { class: 'b', onclick: save('card') }, '이미지로 담기')))];
 }
+
+// ── 책 정보를 따라가는 이미지: 책의 제목·작가·출판사를 바꾸면, 그대로 쓴 칸만 이미지에서도 바뀐다
+// style.meta = 이미지에 찍힌 값과 직접 고친 칸(own). style.was = 그 기록이 없는 예전 이미지에서, 책을 고치기 전의 값
+const LABEL = ['title', 'author', 'publisher'], labelOf = b => Object.fromEntries(LABEL.map(k => [k, k === 'title' && b.title === INBOX ? '' : String(b[k] || '').trim()]));
+const sameLabel = (a, b) => LABEL.every(k => a[k] === b[k]);
+const labelNow = it => { const m = it.style.meta, b = labelOf(bookOf(it.book)); if (m) (m.own || []).forEach(k => { b[k] = m[k]; }); return b; };
+const behind = it => it.kind === 'card' && it.style && bookOf(it.book) && (it.style.was || (it.style.meta && !sameLabel(it.style.meta, labelNow(it))));
+// 아래쪽 제목·작가 줄이 같은 그림인지 본다. 작은 칸으로 나눠 밝기를 견주므로 JPEG 잡티는 넘어가고 글자가 다르면 걸린다
+function sameFoot(a, b) {
+  const w = a.width, H = a.height, y = Math.round(H - w * .075 - 112), n = 12; if ((b.naturalWidth || b.width) !== w || (b.naturalHeight || b.height) !== H) return false;
+  const px = s => { const c = document.createElement('canvas'); c.width = w; c.height = H - y; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(s, 0, -y); return g.getImageData(0, 0, w, H - y).data; }, p = px(a), q = px(b);
+  for (let v = 0; v + n <= H - y; v += n) for (let u = 0; u + n <= w; u += n) { let d = 0; for (let j = v; j < v + n; j++) for (let i = u; i < u + n; i++) { const k = (j * w + i) * 4; d += Math.abs(p[k] + p[k + 1] + p[k + 2] - q[k] - q[k + 1] - q[k + 2]); } if (d / (n * n * 3) > FOOT) return false; }
+  return true;
+}
+const FOOT = 7;   // 재 보니 같은 글자는 3 이하, 한 글자만 달라도 13 이상이다
+async function relabel(it) {   // 돌려주는 값: 새로 그렸으면 'done', 직접 고친 것으로 보여 두었으면 'kept'
+  const { meta, was, ...st } = oldSize(it.style, it.text), now = labelNow(it), id = it.id, mark = () => { const i = itemOf(id); return i && bookOf(i.book) && JSON.stringify([i.text, i.page, i.style, i.upd, labelNow(i)]); }, old = mark();
+  const save = async (style, blobs) => { if (mark() !== old) return ''; await commit('update', { item: { id, style } }, blobs); return blobs ? 'done' : 'same'; };
+  if (it.more || (st.scene === 'photo' && !it.photo)) { await save(st); return 'kept'; }
+  const ph = st.scene === 'photo' ? await loadImg((await getFile(it, 'photo')).blob) : null;
+  const paint = async q => { const c = document.createElement('canvas'), r = await drawCard(c, st, { text: it.text, page: it.page, ...q }, ph, 8000); if (!r.ok) throw new Error('글꼴을 받지 못했어요.'); return c; };
+  if (was && !sameFoot(await paint(was), await loadImg((await getFile(it)).blob))) return await save(st) && 'kept';
+  const style = { ...st, meta: { ...now, own: (meta && meta.own) || [] } };
+  if (was && sameLabel(was, now)) return save(style);
+  const c = await paint(now); return save(style, { data: jpeg(c, .93), thumb: await shrink(c, 520, .82) });
+}
+const passed = new Set(); let following = false;   // passed: 이번에는 바꾸지 못해 다음에 열 때 다시 할 것
+addEventListener('online', () => { passed.clear(); follow(); });
+async function follow() {
+  if (following || !cfg.pw) return; following = true;
+  const keyOf = it => it.id + JSON.stringify(labelNow(it)), todo = () => db.items.filter(i => behind(i) && !passed.has(keyOf(i)) && !(draft && draft.edit === i.id));
+  const run = async () => {
+    const n = { done: 0, kept: 0, fail: 0, pc: 0 }; let a;
+    while (cfg.pw && (a = todo()).length) {
+      const it = a[0], key = keyOf(it);
+      if (WEB && it.style.scene !== 'photo' && !SCENES.some(s => s.id === it.style.scene)) { passed.add(key); n.pc++; continue; }   // 폰용에는 없는 배경. 여기서 그리면 배경이 바뀐다
+      toast(`이미지에 바뀐 책 정보를 넣는 중… ${a.length}개 남음`, 60000);
+      try { const r = await relabel(it); if (n[r] != null) n[r]++; } catch (e) { passed.add(key); n.fail++; }
+      await new Promise(r => setTimeout(r, 30));
+    }
+    const m = [n.done && `이미지 ${n.done}개에 바뀐 책 정보를 넣었어요.`, n.kept && `${n.kept}개는 직접 고친 이미지로 보여 그대로 두었어요.`, n.pc && `${n.pc}개는 폰에 없는 배경이라 PC에서 서재를 열 때 바뀌어요.`, n.fail && `${n.fail}개는 지금 바꾸지 못해 다음에 열 때 다시 할게요.`].filter(Boolean);
+    if (m.length) toast(m.join(' '), 7000); else document.getElementById('toast').hidden = true;
+  };
+  try { if (todo().length) await (navigator.locks ? navigator.locks.request('seojae-follow', { ifAvailable: true }, l => l && run()) : run()); } catch (e) {} finally { following = false; }
+}
+// 책을 고친 직후: 무엇이 찍혔는지 기록이 없는 예전 이미지에 고치기 전 값을 적어 둔다. 그래야 중간에 닫거나 다른 기기에서 열어도 이어진다
+async function noteOld(id, was) { for (const it of db.items.filter(i => i.book === id && i.kind === 'card' && i.style && !i.style.meta && !i.style.was)) await commit('update', { item: { id: it.id, style: { ...it.style, was } } }); }
 
 // ── 대화상자
 function modal(build) { return new Promise(ok => { const dlg = h('dialog', {}); let res = null; const done = v => { res = v; dlg.close(); }; dlg.append(build(done)); dlg.onclose = () => { dlg.remove(); ok(res); }; document.body.append(dlg); dlg.showModal(); }); }
@@ -630,7 +683,7 @@ function editBook(b, init) {   // init: 새 책 창에 미리 채울 값. 저장
   let c = b ? b.color || 0 : db.books.length % COLORS.length;
   return modal(done => { const T = h('input', { id: 'b-title', required: true, value: init.title || '' }), A = h('input', { id: 'b-author', value: init.author || '' }), P = h('input', { id: 'b-pub', value: init.publisher || '' }), go1 = h('button', { class: 'b' }, b ? '저장' : '꽂기');
     const cols = h('div', { class: 'cols' }, COLORS.map((x, i) => h('button', { type: 'button', style: `--c:${x[0]}`, 'aria-label': `책등 색 ${i + 1}`, 'aria-pressed': String(i === c), onclick: e => { c = i; [...cols.children].forEach((n, j) => n.setAttribute('aria-pressed', String(j === i))); } })));
-    return h('form', { onsubmit: e => { e.preventDefault(); if (!T.value.trim()) return; busy(go1, '저장 중…', async () => { const r = await commit('book', { book: { id: b && b.id, title: T.value.trim(), author: A.value, publisher: P.value, color: c } }); done(r.book); if (state.v !== 'studio') render(); }); } }, h('h2', {}, b ? '책 수정' : '새 책 꽂기'), h('label', {}, '제목', T), h('label', {}, '작가', A), h('label', {}, '출판사', P), h('div', {}, h('label', { style: 'margin-bottom:6px' }, '책등 색'), cols),
+    return h('form', { onsubmit: e => { e.preventDefault(); if (!T.value.trim()) return; busy(go1, '저장 중…', async () => { const was = b && labelOf(bookOf(b.id) || b), r = await commit('book', { book: { id: b && b.id, title: T.value.trim(), author: A.value, publisher: P.value, color: c } }); if (b && r.book && !sameLabel(was, labelOf(r.book))) await noteOld(r.book.id, was); done(r.book); if (state.v !== 'studio') render(); }); } }, h('h2', {}, b ? '책 수정' : '새 책 꽂기'), h('label', {}, '제목', T), h('label', {}, '작가', A), h('label', {}, '출판사', P), h('div', {}, h('label', { style: 'margin-bottom:6px' }, '책등 색'), cols),
       h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'b q', onclick: () => done(0) }, '취소'), go1)); });
 }
 

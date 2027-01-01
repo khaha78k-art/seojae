@@ -199,7 +199,7 @@ var Store = (function () {
     }
     catch (e) {
       if (!e.gone) throw e;
-      if (op.a === 'update' && f.data) { op.a = 'add'; await batch([{ s: 'q', v: op }]); return push(op, base); }   // 다른 기기에서 지운 기록을 여기서 고쳤다: 고친 내용을 살린다
+      if (op.a === 'update' && f.data && op.item.kind) { op.a = 'add'; await batch([{ s: 'q', v: op }]); return push(op, base); }   // 다른 기기에서 지운 기록을 여기서 고쳤다: 고친 내용을 살린다 (책 정보만 자동으로 바꾼 것은 kind가 없고, 되살리지 않는다)
       drop = true; r = {}; if (op.a === 'update' || op.a === 'book') note = '다른 기기에서 지운 것이라 바꾸지 않았어요.';
     }
     if (r.stale) note = '다른 기기에서 더 나중에 고친 내용을 남겼어요.';
